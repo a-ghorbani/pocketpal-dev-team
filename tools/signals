@@ -32,6 +32,7 @@ DECAY = {"pain": (10, 30), "feature": (30, 90)}  # half-life days, window days
 TRIAGE_TOOLS = [
     "Read", "Grep", "Glob", "Bash(ls:*)",
     "Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh search issues:*)",
+    "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh search prs:*)",
     "Bash(tools/context search:*)", "Bash(tools/plane issues:*)", "Bash(tools/plane show:*)",
 ]
 VERDICT = {
@@ -71,12 +72,14 @@ def db():
     con.executescript("""
         CREATE TABLE IF NOT EXISTS signal (
             id TEXT PRIMARY KEY, source TEXT, created_at TEXT, version TEXT,
-            categories TEXT, title TEXT, summary TEXT, url TEXT, weight REAL);
+            categories TEXT, title TEXT, summary TEXT, url TEXT, weight REAL, text TEXT);
         CREATE TABLE IF NOT EXISTS triage (
             id TEXT PRIMARY KEY, triaged_at TEXT, verdict TEXT, labels_applied TEXT,
             notified INTEGER DEFAULT 0, cost REAL);
         CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
     """)
+    if "text" not in [c["name"] for c in con.execute("PRAGMA table_info(signal)")]:
+        con.execute("ALTER TABLE signal ADD COLUMN text TEXT")
     return con
 
 
@@ -100,9 +103,10 @@ def taxonomy():
     return kinds
 
 
-def upsert(con, sid, source, created, version, categories, title, summary, url, weight):
-    con.execute("INSERT OR REPLACE INTO signal VALUES (?,?,?,?,?,?,?,?,?)",
-                (sid, source, created, version, json.dumps(categories), title, summary, url, weight))
+def upsert(con, sid, source, created, version, categories, title, summary, url, weight, text):
+    con.execute("INSERT OR REPLACE INTO signal (id, source, created_at, version, categories, title, summary, url, "
+                "weight, text) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (sid, source, created, version, json.dumps(categories), title, summary, url, weight, text))
 
 
 def pull_github(con):
@@ -120,7 +124,7 @@ def pull_github(con):
         categories = [verdict["category"]] if verdict else []
         upsert(con, sid, "github", i["createdAt"], "", categories, i["title"],
                verdict["summary"] if verdict else i["title"], i["url"],
-               SOURCE_WEIGHT["github"] + min(votes, 10) * 0.5)
+               SOURCE_WEIGHT["github"] + min(votes, 10) * 0.5, i["body"] or "")
     set_state(con, "github_since", (now() - timedelta(days=1)).strftime("%Y-%m-%d"))
     con.commit()
     print(f"github: {len(issues)} issues since {since}")
@@ -137,7 +141,7 @@ def pull_advisory(con):
             continue
         upsert(con, f"review:{r['review_id']}", "review", r["created_date"], r.get("app_version", ""),
                cats, f"{r['platform']} {r['rating']}★", a.get("summary") or a.get("other_details") or r.get("title", ""),
-               "", SOURCE_WEIGHT["review"])
+               "", SOURCE_WEIGHT["review"], f"{r.get('title', '')} — {r.get('body', '')}")
         count += 1
     feedback = json.loads((METRICS / ".feedback-cache.json").read_text())
     for fid, f in feedback["items"].items():
@@ -146,7 +150,9 @@ def pull_advisory(con):
         if f.get("is_empty") or not cats:
             continue
         upsert(con, f"feedback:{fid}", "feedback", f["timestamp"], f.get("app_version", ""),
-               cats, "in-app", a.get("summary") or a.get("other_details", ""), "", SOURCE_WEIGHT["feedback"])
+               cats, "in-app", a.get("summary") or a.get("other_details", ""), "", SOURCE_WEIGHT["feedback"],
+               " / ".join(dict.fromkeys(t for t in (f.get("original_use_case"), f.get("original_feature_requests"),
+                                                    f.get("original_general_feedback")) if t)))
         count += 1
     set_state(con, "reviews_fetched", reviews.get("last_fetched", ""))
     set_state(con, "advisory_updated", feedback.get("last_updated", ""))
@@ -260,7 +266,7 @@ def needs(con, at):
             need["weight"] += w
             need["items"] += 1
             need["sources"].add(row["source"])
-            need["examples"].append((row["created_at"], row["source"], row["summary"], row["url"]))
+            need["examples"].append((row["created_at"], row["source"], row["summary"], row["url"], row["text"] or ""))
     return acc
 
 
@@ -319,8 +325,10 @@ def cmd_digest(args):
         trend = "new" if not before else f"{(n['weight'] - before) / before:+.0%}"
         out.append(f"- need:{cat} ({n['kind']}) weight {n['weight']:.1f}, {n['items']} items, "
                    f"{trend} vs last week, {'+'.join(sorted(n['sources']))}")
-        for created, source, summary, url in sorted(n["examples"], reverse=True)[:8 if cat.startswith("other_") else 4]:
-            out.append(f"  - {created[:10]} {source}: {summary[:200]}{' ' + url if url else ''}")
+        for created, source, summary, url, text in sorted(n["examples"], reverse=True)[:8 if cat.startswith("other_") else 4]:
+            quote = " ".join(text.split())[:300]
+            out.append(f"  - {created[:10]} {source}: {summary[:200]}{' ' + url if url else ''}"
+                       f"{chr(10) + '    > ' + quote if quote else ''}")
 
     out += ["", "## Source freshness", ""]
     for source in ("github", "review", "feedback"):

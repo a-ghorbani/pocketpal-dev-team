@@ -15,9 +15,11 @@ Each item adds its source weight (GitHub 3 plus 0.5 per 👍, in-app feedback 1.
 
 The digest ends in a judgment written by an LLM, which reads the data and decides what is signal. The judge:
 
-- Names the few things worth acting on this week. For each: what users hit or want, the evidence across sources (counts, versions, dates), whether a lesson, Plane item or GitHub issue already covers it (check with `tools/context search`, `tools/plane issues POC`, `gh issue list`), and a call: **ticket** (with its area module), **watch**, or **known**.
+- Names the few things worth acting on this week. For each: what users hit or want, the evidence across sources (counts, versions, dates), whether a lesson, Plane item, GitHub issue or recent PR already covers it (check with `tools/context search`, `tools/plane issues POC`, `gh issue list`, `gh pr list --state all --search`), and a call: **ticket** (with its area module), **check** (a cheap repro or code read decides it), **watch**, or **known** (including fixed in a merged PR not yet released).
+- Reads the verbatim user text (`>` lines), not only the summary above it; summaries drop the detail that matters.
+- Weighs a bug by its specificity, not its count. One report with an exact error message, a named server, model or device, or steps is a lead: **check** it against the code and recent PRs. Count matters for vague complaints and for feature requests.
 - Merges what the taxonomy split: the same problem filed under different categories, or hiding in `other_*`, is one need.
-- Calls out noise in one line each: a single loud report, a spike that is just release-day volume, a request that conflicts with what the product is.
+- Calls out noise in one line each: a vague complaint nobody can act on, a spike that is just release-day volume, a request that conflicts with what the product is.
 - Flags stale or missing sources, because a quiet week from a dead feed is not good news.
 - Stays short: a headline sentence, then at most a screen. No restating the data.
 
