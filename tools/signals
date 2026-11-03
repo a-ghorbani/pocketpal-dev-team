@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""User signals in shadow mode (docs/workflows/signals.md): GitHub issues triaged on arrival,
+"""User signals (docs/workflows/signals.md): GitHub issues triaged on arrival into Plane,
 store reviews, in-app feedback and Play vitals weighed in a sliding window. Local only.
 
-  tools/signals tick                       pull GitHub, triage new issues, apply labels (cron)
+  tools/signals tick                       pull GitHub, triage new issues, label them, sync Plane (cron)
   tools/signals pull github|advisory       refresh one source
   tools/signals triage [--apply] [--number N] [--limit N]
   tools/signals digest [--days 7] [--notify]   data plus an LLM judgment of what matters
@@ -34,12 +34,16 @@ TRIAGE_TOOLS = [
     "Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh search issues:*)",
     "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh search prs:*)", "Bash(gh release list:*)",
     "Bash(tools/context search:*)", "Bash(tools/plane issues:*)", "Bash(tools/plane show:*)",
+    "Bash(tools/plane comments:*)",
+    "Bash(git -C repos/pocketpal-ai log:*)", "Bash(git -C repos/pocketpal-ai show:*)",
+    "Bash(git -C repos/pocketpal-ai blame:*)",
 ]
+PLANE_PRIORITY = {"P0": "urgent", "P1": "high", "P2": "medium", "P3": "low"}
 VERDICT = {
     "type": "object",
     "additionalProperties": False,
     "required": ["kind", "severity", "area", "category", "duplicate_of", "known", "labels",
-                 "needs_info", "draft_comment", "summary", "reason"],
+                 "needs_info", "draft_comment", "summary", "reason", "investigation", "suspect", "fixability", "plane_item"],
     "properties": {
         "kind": {"enum": ["bug", "crash", "feature", "question", "security", "other"]},
         "severity": {"enum": ["P0", "P1", "P2", "P3"]},
@@ -52,6 +56,10 @@ VERDICT = {
         "draft_comment": {"type": "string"},
         "summary": {"type": "string"},
         "reason": {"type": "string"},
+        "investigation": {"type": "string"},
+        "suspect": {"type": "string"},
+        "fixability": {"enum": ["clear-fix", "needs-review", "lacking-context", "n/a"]},
+        "plane_item": {"type": "string"},
     },
 }
 
@@ -75,11 +83,13 @@ def db():
             categories TEXT, title TEXT, summary TEXT, url TEXT, weight REAL, text TEXT);
         CREATE TABLE IF NOT EXISTS triage (
             id TEXT PRIMARY KEY, triaged_at TEXT, verdict TEXT, labels_applied TEXT,
-            notified INTEGER DEFAULT 0, cost REAL);
+            notified INTEGER DEFAULT 0, cost REAL, plane TEXT);
         CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
     """)
     if "text" not in [c["name"] for c in con.execute("PRAGMA table_info(signal)")]:
         con.execute("ALTER TABLE signal ADD COLUMN text TEXT")
+    if "plane" not in [c["name"] for c in con.execute("PRAGMA table_info(triage)")]:
+        con.execute("ALTER TABLE triage ADD COLUMN plane TEXT")
     return con
 
 
@@ -171,7 +181,7 @@ def run_triager(number):
     out = subprocess.run(
         ["claude", "-p", prompt, "--agent", "pocketpal-triager", "--model", MODEL,
          "--output-format", "json", "--json-schema", json.dumps(VERDICT),
-         "--allowedTools", *TRIAGE_TOOLS, "--max-budget-usd", "1", "--no-session-persistence"],
+         "--allowedTools", *TRIAGE_TOOLS, "--max-budget-usd", "3", "--no-session-persistence"],
         cwd=ROOT, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
     result = json.loads(out.stdout or "{}")
     if result.get("is_error") or not result.get("structured_output"):
@@ -204,16 +214,49 @@ def cmd_triage(args, con=None):
             print(e, file=sys.stderr)
             continue
         applied = apply_labels(number, verdict["labels"]) if apply else []
-        con.execute("INSERT OR REPLACE INTO triage (id, triaged_at, verdict, labels_applied, cost) VALUES (?,?,?,?,?)",
-                    (sid, now().isoformat(), json.dumps(verdict), json.dumps(applied), cost))
+        plane = sync_plane(con, sid, number, verdict) if apply else ""
+        con.execute("INSERT OR REPLACE INTO triage (id, triaged_at, verdict, labels_applied, cost, plane) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (sid, now().isoformat(), json.dumps(verdict), json.dumps(applied), cost, plane))
         con.execute("UPDATE signal SET categories=?, summary=? WHERE id=?",
                     (json.dumps([verdict["category"]]), verdict["summary"], sid))
         if verdict["severity"] == "P0" and not only:
             notify(f"[signals] P0 on GitHub #{number} ({verdict['area']}): {verdict['summary']} — {verdict['reason']}")
             con.execute("UPDATE triage SET notified=1 WHERE id=?", (sid,))
         con.commit()
-        print(f"#{number} {verdict['severity']} {verdict['kind']} [{verdict['area']}] "
-              f"labels={applied or verdict['labels']} dup={verdict['duplicate_of']} ${cost:.2f}: {verdict['summary']}")
+        print(f"#{number} {verdict['severity']} {verdict['kind']} {verdict['fixability']} [{verdict['area']}] "
+              f"labels={applied or verdict['labels']} dup={verdict['duplicate_of']} plane={plane or '-'} "
+              f"${cost:.2f}: {verdict['summary']}")
+
+
+def plane(*args):
+    return subprocess.run([str(ROOT / "tools/plane"), *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def sync_plane(con, sid, number, verdict):
+    """One Plane item per triaged bug: comment on the item that already tracks it, else create one."""
+    row = con.execute("SELECT plane FROM triage WHERE id=?", (sid,)).fetchone()
+    if row and row["plane"]:
+        return row["plane"]
+    if verdict["kind"] not in ("bug", "crash", "security"):
+        return ""
+    details = (f"GitHub #{number}: {verdict['summary']}\n\n"
+               f"- {verdict['severity']} {verdict['kind']}, area {verdict['area']}, {verdict['fixability']}: {verdict['reason']}\n"
+               f"- Investigation: {verdict['investigation']}\n"
+               f"- Suspect: {verdict['suspect'] or 'none named'}\n"
+               f"- Missing from the reporter: {', '.join(verdict['needs_info']) or 'nothing'}\n"
+               f"- Duplicates: {', '.join(f'#{d}' for d in verdict['duplicate_of']) or 'none'}")
+    if tracked := re.fullmatch(r"POC-\d+", verdict["plane_item"].strip()):
+        plane("comment", "POC", tracked.group(0), f"[signals] {details}")
+        return tracked.group(0)
+    title = re.sub(r"^\[(Bug|Feat|Feature)\]:\s*", "", con.execute(
+        "SELECT title FROM signal WHERE id=?", (sid,)).fetchone()["title"])
+    created = json.loads(plane("create", f"{title} (#{number})", details, "POC", "Backlog",
+                               PLANE_PRIORITY[verdict["severity"]]))
+    ref = f"POC-{created['sequence_id']}"
+    labels = ["Bug", "signals"] + ([verdict["fixability"]] if verdict["fixability"] != "n/a" else [])
+    plane("set", ref, f"labels={','.join(labels)}")
+    return ref
 
 
 def apply_labels(number, proposed):
@@ -310,7 +353,9 @@ def cmd_digest(args):
         "SELECT t.*, s.title, s.url, s.created_at FROM triage t JOIN signal s USING (id) WHERE s.created_at >= ?",
         (start.isoformat(),))]
     rows.sort(key=lambda rv: (rv[1]["severity"], rv[0]["created_at"]))
-    out += [f"- {r['id']} **{v['severity']}** {v['kind']} [{v['area']}] {v['summary']}"
+    out += [f"- {r['id']} **{v['severity']}** {v['kind']} {v.get('fixability', '')} [{v['area']}] {v['summary']}"
+            f"{' · suspect ' + v['suspect'] if v.get('suspect') else ''}"
+            f"{' · ' + r['plane'] if r['plane'] else ''}"
             f"{' · dup ' + ', '.join(f'#{d}' for d in v['duplicate_of']) if v['duplicate_of'] else ''}"
             f"{' · known: ' + v['known'] if v['known'] else ''}"
             f" · labels {', '.join(json.loads(r['labels_applied'])) or 'none applied'}"
