@@ -24,7 +24,7 @@ REPO = "a-ghorbani/pocketpal-ai"
 ADVISORY = Path(os.environ.get("SIGNALS_ADVISORY", Path.home() / "Dev/founder-advisory-board")) / "shared-context"
 METRICS = ADVISORY / "metrics"
 AGISTRY = Path.home() / ".claude/skills/agistry/agistry.sh"
-MODEL = os.environ.get("SIGNALS_MODEL", "sonnet")
+MODEL = os.environ.get("SIGNALS_MODEL", "opus")
 JUDGE_MODEL = os.environ.get("SIGNALS_JUDGE_MODEL", "opus")
 LABELS = {"bug", "enhancement", "question", "needs-info", "device-compatibility"}
 SOURCE_WEIGHT = {"github": 3.0, "feedback": 1.5, "review": 1.0}
@@ -32,7 +32,7 @@ DECAY = {"pain": (10, 30), "feature": (30, 90)}  # half-life days, window days
 TRIAGE_TOOLS = [
     "Read", "Grep", "Glob", "Bash(ls:*)",
     "Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh search issues:*)",
-    "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh search prs:*)",
+    "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh search prs:*)", "Bash(gh release list:*)",
     "Bash(tools/context search:*)", "Bash(tools/plane issues:*)", "Bash(tools/plane show:*)",
 ]
 VERDICT = {
