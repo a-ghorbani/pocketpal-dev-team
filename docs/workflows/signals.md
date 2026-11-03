@@ -1,6 +1,6 @@
 # User signals
 
-`tools/signals` turns what users report into a short, weighted view, in **shadow mode**: it triages, weighs and digests, but creates no tickets and posts no comments. The store (`signals/`) is local only; user text never goes into public artifacts.
+`tools/signals` turns what users report into a short weekly judgment, in **shadow mode**: it triages, weighs and judges, but creates no tickets and posts no comments. The store (`signals/`) is local only; user text never goes into public artifacts.
 
 ## Paths
 
@@ -9,8 +9,16 @@
 
 ## Weighing
 
-Each item adds its source weight (GitHub 3 plus 0.5 per 👍, in-app feedback 1.5, review 1), halving every 10 days for pain points (cut at 30) and every 30 days for feature requests (cut at 90). An old need fades unless users keep raising it. A need is a **candidate** at weight 5 and 3 items, excluding `other_*`. These numbers are a guess to calibrate against.
+Each item adds its source weight (GitHub 3 plus 0.5 per 👍, in-app feedback 1.5, review 1), halving every 10 days for pain points (cut at 30) and every 30 days for feature requests (cut at 90). An old need fades unless users keep raising it. The weight orders the data; it decides nothing.
 
-## Calibration
+## Judgment
 
-Mark each digest line `useful`, `noise` or `known` (`tools/signals mark`); `tools/signals calibration` shows the split per source. Leave shadow mode per source only when its marks show the signal: then candidates become Plane tickets in the area's module.
+The digest ends in a judgment written by an LLM, which reads the data and decides what is signal. The judge:
+
+- Names the few things worth acting on this week. For each: what users hit or want, the evidence across sources (counts, versions, dates), whether a lesson, Plane item or GitHub issue already covers it (check with `tools/context search`, `tools/plane issues POC`, `gh issue list`), and a call: **ticket** (with its area module), **watch**, or **known**.
+- Merges what the taxonomy split: the same problem filed under different categories, or hiding in `other_*`, is one need.
+- Calls out noise in one line each: a single loud report, a spike that is just release-day volume, a request that conflicts with what the product is.
+- Flags stale or missing sources, because a quiet week from a dead feed is not good news.
+- Stays short: a headline sentence, then at most a screen. No restating the data.
+
+Shadow mode ends when the operator trusts these calls; then **ticket** calls become Plane tickets in the area's module.
