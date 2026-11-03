@@ -39,3 +39,6 @@ temp/
 
 # Ad-hoc investigation output (store data, device captures): local only
 reports/
+
+# User signals store and digests (tools/signals): local only
+signals/
