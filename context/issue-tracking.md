@@ -27,7 +27,7 @@ When handing off to the orchestrator, include a `Source:` tag (`github` / `linea
 
 | Tracker | Comment | State | Board |
 |---|---|---|---|
-| Plane | `./tools/plane comment <ref> "<line>"` | `./tools/plane set <ref> state="In Review"` | `./tools/pm-board [project]` |
+| Plane | `./tools/plane comment POC <ref> "<line>"` | `./tools/plane set <ref> state="In Review"` | `./tools/pm-board [project]` |
 | Linear (legacy) | not supported; skip | not supported; skip | n/a |
 | GitHub | never: issues are public and milestones carry task IDs | n/a | n/a |
 
