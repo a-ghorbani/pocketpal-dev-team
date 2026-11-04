@@ -1,16 +1,18 @@
 # User signals
 
-`tools/signals` turns what users report into work: GitHub bugs become Plane items as they arrive, and everything else feeds a weekly judgment. It never posts on GitHub. The store (`signals/`) is local only; user text never goes into public artifacts.
+`tools/signals` turns what users report into work: GitHub bugs become Plane items as they arrive, and everything else feeds a weekly judgment. It never posts on GitHub. The store (`signals/`) and the dashboard are local only, because they hold user text; user text never goes into public artifacts.
+
+It works with three things outside this repo: Plane, the maintainer's tracker (POC is the PocketPal project; see `context/issue-tracking.md`); agistry, the local registry that relays agent messages to the maintainer (the `operator`) on Slack; and the maintainer's private metrics repo, which fetches store reviews, in-app feedback and Play vitals and runs a weekly product review.
 
 ## Paths
 
 - **Fast path: GitHub issues.** `tools/signals tick` runs every 15 minutes from cron. It pulls new issues, and the `pocketpal-triager` role judges each one: kind, severity, area, taxonomy category, duplicates, known cause, missing details, and a draft reply. For a bug it also reads the code and its recent history, names a suspect change, and gives a fixability verdict. The tool then:
   - applies the GitHub type labels (allowlist only, and only to issues nobody has labelled yet);
   - for a bug, comments on the Plane item that already tracks it, or creates one in POC (Backlog, priority from severity, labels `Bug`, `signals`, and the fixability: `clear-fix`, `needs-review` or `lacking-context`);
-  - sends a P0 to `operator` over agistry.
+  - sends a P0 to the maintainer through agistry.
 
-  Fixability lives in Plane, never on GitHub: it routes our work, and `clear-fix` items are what the PM dispatches first. The draft reply is stored, not posted.
-- **Aggregation path: reviews, in-app feedback, vitals.** These come read-only from the advisory pipeline (`founder-advisory-board/shared-context/metrics`), which already sorts reviews and feedback into the taxonomy. `tools/signals digest --notify` runs weekly after it.
+  Fixability lives in Plane, never on GitHub: it routes our work, and `clear-fix` items are what the PM (`skills/pm`) dispatches first. The draft reply is stored, not posted.
+- **Aggregation path: reviews, in-app feedback, vitals.** These come read-only from the metrics repo (`shared-context/metrics`), which already sorts reviews and feedback into a taxonomy of pain points and feature requests. `tools/signals digest --notify` runs inside that repo's weekly pipeline, after its fetch and before its product review.
 
 ## Weighing
 
@@ -28,8 +30,8 @@ The digest ends in a judgment written by an LLM, which reads the data and decide
 - Flags stale or missing sources, because a quiet week from a dead feed is not good news.
 - Stays short: a headline sentence, then at most a screen. No restating the data.
 
-Judgment calls stay in the digest; the operator or the PM files the **ticket** calls. The advisory PM review reads the newest digest for its user-signal section instead of judging the reviews again.
+Judgment calls stay in the digest; the operator or the PM files the **ticket** calls. The weekly product review reads the newest digest for its user-signal section instead of judging the reviews again.
 
 ## Dashboard
 
-`tools/dashboard` writes `dashboard/index.html` (local, holds user text): triaged issues with their reasoning, release health, sessions and devices from agistry, open PRs, Plane POC in flight, the latest judgment, and the weighted needs with their verbatim text. A strip on top lists what needs a look, including stale sources. Business metrics stay on the advisory founder dashboard, linked from the header.
+`tools/dashboard` writes `dashboard/index.html` (local, holds user text): triaged issues with their reasoning, release health, sessions and devices from agistry, open PRs, Plane POC in flight, the latest judgment, and the weighted needs with their verbatim text. A strip on top lists what needs a look, including stale sources. Store and usage metrics stay on the metrics repo's own dashboard, linked from the header.

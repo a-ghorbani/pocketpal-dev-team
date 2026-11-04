@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Engineering dashboard: one static page of what is in flight, triaged bugs, user signal and release health,
-with the context behind each call one click away. Local only; business metrics stay on the advisory
-founder dashboard, which this page links to.
+with the context behind each call one click away. Local only; store and usage metrics stay on the
+metrics repo's dashboard, which this page links to.
 
   tools/dashboard            build dashboard/index.html (cron, every 5 minutes)
 
@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dashboard" / "index.html"
 PLANE_URL = "https://app.plane.so/gooya/browse/{}/"
-FOUNDER_DASHBOARD = Path.home() / "Dev/founder-advisory-board/dashboards/founder/index.html"
+METRICS_DASHBOARD = Path.home() / "Dev/founder-advisory-board/dashboards/founder/index.html"
 CRASH_THRESHOLD = 1.09  # Play "bad behavior" threshold, user-perceived crash rate %
 
 _loader = importlib.machinery.SourceFileLoader("signals", str(ROOT / "tools/signals"))
@@ -408,12 +408,12 @@ def build():
     order = {"bad": 0, "warn": 1, "ok": 2}
     strip = "".join(f"<li class='{level}'>{text}</li>" for level, text in sorted(attention, key=lambda a: order[a[0]]))
     strip = f"<div class='attention'><ul>{strip}</ul></div>" if strip else ""
-    founder = f"<a href='file://{e(FOUNDER_DASHBOARD)}'>founder metrics</a>" if FOUNDER_DASHBOARD.exists() else ""
+    metrics = f"<a href='file://{e(METRICS_DASHBOARD)}'>usage metrics</a>" if METRICS_DASHBOARD.exists() else ""
     page = (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='refresh' content='300'>"
             f"<title>PocketPal engineering</title><style>{STYLE}</style></head><body>"
             f"<header><h1>PocketPal engineering</h1><span class='built'>built {signals.now().astimezone():%a %d %b %H:%M}"
-            f"{' · ' + founder if founder else ''}</span></header>"
+            f"{' · ' + metrics if metrics else ''}</span></header>"
             f"<div class='chips'>{chips}</div>{strip}<main>{''.join(cards)}</main>"
             f"<footer>Rebuilt by <code>tools/dashboard</code>. Signals: <code>docs/workflows/signals.md</code>. "
             f"Local only; holds user text.</footer></body></html>")
