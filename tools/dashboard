@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Engineering dashboard: one static page of what is in flight, triaged bugs, user signal and release health,
+with the context behind each call one click away. Local only; business metrics stay on the advisory
+founder dashboard, which this page links to.
+
+  tools/dashboard            build dashboard/index.html (cron, every 5 minutes)
+
+Reads agistry (sessions, devices), Plane POC, open PRs, the signals store (tools/signals) and the
+advisory metrics. A source that fails shows as an error on its card; the rest of the page still builds.
+"""
+import html
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "dashboard" / "index.html"
+PLANE_URL = "https://app.plane.so/gooya/browse/{}/"
+FOUNDER_DASHBOARD = Path.home() / "Dev/founder-advisory-board/dashboards/founder/index.html"
+CRASH_THRESHOLD = 1.09  # Play "bad behavior" threshold, user-perceived crash rate %
+
+_loader = importlib.machinery.SourceFileLoader("signals", str(ROOT / "tools/signals"))
+signals = importlib.util.module_from_spec(importlib.util.spec_from_loader("signals", _loader))
+_loader.exec_module(signals)
+
+attention = []  # (level, html) lines for the top strip, filled while cards build
+
+
+def e(value):
+    return html.escape(str(value), quote=True)
+
+
+def run(*cmd, env=None):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True, timeout=120, env=env).stdout
+
+
+def ago(when):
+    if not when:
+        return "never"
+    if isinstance(when, (int, float)):
+        when = datetime.fromtimestamp(when, timezone.utc)
+    elif isinstance(when, str):
+        when = signals.parse_time(when)
+    minutes = int((signals.now() - when).total_seconds() // 60)
+    if minutes < 60:
+        return f"{max(minutes, 0)}m ago"
+    if minutes < 48 * 60:
+        return f"{minutes // 60}h ago"
+    return f"{minutes // 1440}d ago"
+
+
+def linkify(text):
+    """POC-n to Plane and #n to GitHub, in already-escaped text."""
+    text = re.sub(r"\bPOC-(\d+)\b", lambda m: f'<a href="{PLANE_URL.format(m.group(0))}">{m.group(0)}</a>', text)
+    return re.sub(r"(^|[\s(>,;]|gh)#(\d{3,5})\b",
+                  lambda m: f'{m.group(1)}<a href="https://github.com/{signals.REPO}/issues/{m.group(2)}">#{m.group(2)}</a>',
+                  text)
+
+
+def badge(text, tone="neutral"):
+    return f'<span class="badge {tone}">{e(text)}</span>'
+
+
+def card(title, body, wide=False, note=""):
+    note = f'<span class="note">{note}</span>' if note else ""
+    return f'<section class="card{" wide" if wide else ""}"><h2>{e(title)}{note}</h2>{body}</section>'
+
+
+def guarded(title, build, wide=False):
+    try:
+        return build()
+    except Exception as err:  # one dead source must not blank the page
+        attention.append(("warn", f"{e(title)}: source failed ({e(type(err).__name__)})"))
+        return card(title, f'<p class="error">Could not load: {e(err)}</p>', wide)
+
+
+# ── In flight ───────────────────────────────────────────────────
+
+def agistry(command):
+    env = {**os.environ, "AGISTRY_SESSION_ID": os.environ.get("AGISTRY_SESSION_ID", "pocketpal-signals")}
+    return json.loads(run(str(signals.AGISTRY), command, env=env))
+
+
+def card_sessions():
+    agents = agistry("who")["agents"]
+    tasks = {a["session_id"]: a["task"] or a["role"] or a["session_id"][:8] for a in agents}
+    ours = sorted((a for a in agents if a["state"] == "active" and a["agent_kind"] != "human"
+                   and a["cwd"].rstrip("/").endswith("pocketpal-dev-team")), key=lambda a: a["task"])
+    rows = "".join(
+        f"<tr><td>{linkify(e(a['task'] or '—'))}</td><td>{e(a['role'] or 'unassigned')}</td>"
+        f"<td class='dim'>{e(a['host'].split('.')[0])}</td>"
+        f"<td class='dim num{' stale' if signals.now().timestamp() - a['last_seen'] > 900 else ''}'>{ago(a['last_seen'])}</td></tr>"
+        for a in ours)
+    sessions = (f"<table><thead><tr><th>Task</th><th>Role</th><th>Host</th><th>Seen</th></tr></thead>"
+                f"<tbody>{rows}</tbody></table>") if ours else '<p class="empty">No PocketPal sessions.</p>'
+
+    devices = []
+    for r in agistry("resources")["resources"]:
+        lease = r.get("lease") or {}
+        if r["held"] and lease:
+            holder = lease.get("holder_task") or tasks.get(lease["holder"], lease["holder"][:8])
+            state = badge(f"held by {holder}", "warn")
+            expires = lease.get("expires_at")
+            detail = f"until {datetime.fromtimestamp(expires).strftime('%H:%M')}" if expires else ""
+            note = lease.get("note", "")
+        else:
+            state = badge(r["state"], "ok" if r["state"] == "online" else "bad")
+            detail, note = "", ""
+        devices.append(f"<tr><td>{e(r['name'])}</td><td class='dim'>{e(r['kind'])}</td><td>{state}</td>"
+                       f"<td class='dim' title='{e(note)}'>{e(detail)}</td></tr>")
+    devices = (f"<table><thead><tr><th>Device</th><th>Kind</th><th>State</th><th></th></tr></thead>"
+               f"<tbody>{''.join(devices)}</tbody></table>")
+    return card("In flight", f"{sessions}<h3>Devices</h3>{devices}", note=f"{len(ours)} sessions · agistry")
+
+
+def card_prs():
+    prs = json.loads(run("gh", "pr", "list", "--repo", signals.REPO, "--state", "open", "--limit", "50", "--json",
+                         "number,title,isDraft,reviewDecision,updatedAt,author,statusCheckRollup,url"))
+    recent, older = [], []
+    for p in prs:
+        active = signals.now() - signals.parse_time(p["updatedAt"]) < timedelta(days=14)
+        rows = recent if active else older
+        states = {c.get("conclusion") or c.get("state") or c.get("status") for c in p["statusCheckRollup"] or []}
+        if states & {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"}:
+            ci = badge("CI failing", "bad")
+            if active:
+                attention.append(("bad", f'PR <a href="{e(p["url"])}">#{p["number"]}</a> has failing checks'))
+        elif states & {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", None, ""}:
+            ci = badge("CI running", "neutral")
+        elif states:
+            ci = badge("CI green", "ok")
+        else:
+            ci = badge("no CI", "neutral")
+        review = {"APPROVED": badge("approved", "ok"), "CHANGES_REQUESTED": badge("changes", "warn")}.get(
+            p["reviewDecision"], "")
+        author = p["author"]["login"].removeprefix("app/")
+        rows.append(f"<tr><td class='num'><a href='{e(p['url'])}'>#{p['number']}</a></td>"
+                    f"<td>{e(p['title'])}{' ' + badge('draft') if p['isDraft'] else ''}</td>"
+                    f"<td>{ci} {review}</td><td class='dim'>{e(author)}</td>"
+                    f"<td class='dim num'>{ago(p['updatedAt'])}</td></tr>")
+    head = "<thead><tr><th>PR</th><th>Title</th><th>State</th><th>Author</th><th>Updated</th></tr></thead>"
+    body = (f"<table>{head}<tbody>{''.join(recent)}</tbody></table>" if recent
+            else '<p class="empty">No PR updated in the last 14 days.</p>')
+    if older:
+        body += (f"<details class='more'><summary>{len(older)} older PRs</summary>"
+                 f"<table>{head}<tbody>{''.join(older)}</tbody></table></details>")
+    return card("Open pull requests", body, note=f"{len(prs)} open · {len(recent)} active in 14 days")
+
+
+# ── Plane ───────────────────────────────────────────────────────
+
+PRIORITY_TONE = {"urgent": "bad", "high": "warn", "medium": "neutral", "low": "neutral", "none": "neutral"}
+
+
+def card_plane():
+    items = []
+    for line in run(str(ROOT / "tools/plane"), "issues", "POC").splitlines():
+        parts = line.split("\t")
+        if len(parts) == 5:
+            ref, state, priority, _, name = parts
+            items.append((ref, state.strip("[]"), priority.strip("()"), name))
+    counts = {}
+    for _, state, _, _ in items:
+        counts[state] = counts.get(state, 0) + 1
+    order = ["In Review", "In Progress", "Todo", "Backlog"]
+    rank = {p: i for i, p in enumerate(["urgent", "high", "medium", "low", "none"])}
+    shown = sorted((i for i in items if i[1] in order[:2] or (i[1] in order[2:] and i[2] in ("urgent", "high"))),
+                   key=lambda i: (order.index(i[1]), rank.get(i[2], 9), -int(i[0].split("-")[1])))
+    idle = [ref for ref, state, priority, _ in items if priority == "urgent" and state in ("Backlog", "Todo")]
+    if idle:
+        attention.append(("warn", f"{len(idle)} urgent POC items not started: {linkify(e(', '.join(idle)))}"))
+    def table(subset):
+        rows = "".join(
+            f"<tr><td class='num'>{linkify(e(ref))}</td><td>{badge(state, 'ok' if state == 'In Review' else 'neutral')}</td>"
+            f"<td>{badge(priority, PRIORITY_TONE.get(priority, 'neutral'))}</td><td>{e(name)}</td></tr>"
+            for ref, state, priority, name in subset)
+        return f"<table><thead><tr><th>Item</th><th>State</th><th>Priority</th><th>Title</th></tr></thead><tbody>{rows}</tbody></table>"
+
+    started = [i for i in shown if i[1] in order[:2]]
+    waiting = [i for i in shown if i[1] in order[2:]]
+    summary = " · ".join(f"{s} {counts.get(s, 0)}" for s in order)
+    return card("Plane · POC", table(started) + (
+        f"<details class='more'><summary>{len(waiting)} urgent and high in Todo or Backlog</summary>{table(waiting)}</details>"
+        if waiting else ""), note=summary)
+
+
+# ── Bugs triaged from GitHub ────────────────────────────────────
+
+SEVERITY_TONE = {"P0": "bad", "P1": "warn", "P2": "neutral", "P3": "neutral"}
+FIXABILITY_TONE = {"clear-fix": "ok", "needs-review": "warn", "lacking-context": "neutral", "n/a": "neutral"}
+
+
+def card_triage(con):
+    since = (signals.now() - timedelta(days=30)).isoformat()
+    rows = [(r, json.loads(r["verdict"])) for r in con.execute(
+        "SELECT t.*, s.title, s.url, s.created_at FROM triage t JOIN signal s USING (id) "
+        "WHERE s.created_at >= ? ORDER BY s.created_at DESC", (since,))]
+    rows.sort(key=lambda rv: rv[1]["severity"])
+    out = []
+    for r, v in rows:
+        number = r["id"][3:]
+        facts = [("Why this severity", v["reason"]), ("Investigation", v.get("investigation")),
+                 ("Suspect", v.get("suspect")), ("Known", v["known"]),
+                 ("Duplicates", ", ".join(f"#{d}" for d in v["duplicate_of"])),
+                 ("Missing from the reporter", ", ".join(v["needs_info"])),
+                 ("Draft reply (not posted)", v["draft_comment"]),
+                 ("Labels applied", ", ".join(json.loads(r["labels_applied"] or "[]")) or "none"),
+                 ("Triage", f"{ago(r['triaged_at'])}, ${r['cost'] or 0:.2f}")]
+        context = "".join(f"<dt>{e(k)}</dt><dd>{linkify(e(val))}</dd>" for k, val in facts if val)
+        plane = linkify(e(r["plane"])) if r["plane"] else '<span class="dim">no item</span>'
+        out.append(
+            f"<details class='row'><summary>"
+            f"<span class='num'><a href='{e(r['url'])}'>#{number}</a></span>"
+            f"{badge(v['severity'], SEVERITY_TONE[v['severity']])}{badge(v['kind'])}"
+            f"{badge(v.get('fixability', 'n/a'), FIXABILITY_TONE.get(v.get('fixability'), 'neutral'))}"
+            f"<span class='area'>{e(v['area'])}</span><span class='grow'>{e(v['summary'])}</span>"
+            f"<span>{plane}</span><span class='dim num'>{ago(r['created_at'])}</span>"
+            f"</summary><dl>{context}</dl></details>")
+        if v["severity"] in ("P0", "P1") and v.get("fixability") == "clear-fix":
+            attention.append(("ok", f"#{number} is {v['severity']} and clear-fix: ready to dispatch"))
+    body = "".join(out) or '<p class="empty">Nothing triaged in the last 30 days.</p>'
+    total = con.execute("SELECT count(*) n, sum(cost) c FROM triage").fetchone()
+    return card("GitHub issues, triaged on arrival", body, wide=True,
+                note=f"last 30 days · {total['n']} triaged in all, ${total['c'] or 0:.2f} · click a row for the reasoning")
+
+
+# ── User signal ─────────────────────────────────────────────────
+
+def card_judgment():
+    digests = sorted((ROOT / "signals").glob("digest-*.md"))
+    if not digests:
+        return card("Weekly judgment", '<p class="empty">No digest yet: <code>tools/signals digest</code>.</p>')
+    text = digests[-1].read_text()
+    headline = re.search(r"^\*\*(.+?)\*\*\s*$", text, re.M)
+    judgment = text.split("## Judgment", 1)[-1].split("\n# Data", 1)[0]
+    rendered = subprocess.run(["pandoc", "-f", "gfm-raw_html", "-t", "html", "--shift-heading-level-by=2"],
+                              input=judgment, capture_output=True, text=True).stdout or f"<pre>{e(judgment)}</pre>"
+    date = digests[-1].stem.removeprefix("digest-")
+    if (signals.now().date() - datetime.strptime(date, "%Y-%m-%d").date()).days > 8:
+        attention.append(("warn", f"Weekly judgment is from {e(date)}: the digest has not run this week"))
+    return card("Weekly judgment", f"<p class='headline'>{linkify(e(headline.group(1) if headline else ''))}</p>"
+                                   f"<details class='more' open><summary>Full judgment</summary><div class='prose'>{linkify(rendered)}</div></details>",
+                note=f"{e(date)} · {e(digests[-1].relative_to(ROOT))}")
+
+
+def card_needs(con):
+    at = signals.now()
+    current, previous = signals.needs(con, at), signals.needs(con, at - timedelta(days=7))
+    columns = []
+    for kind, title in (("pain", "Pain points · 10-day half-life"), ("feature", "Feature requests · 30-day half-life")):
+        top = sorted(((c, n) for c, n in current.items() if n["kind"] == kind), key=lambda cn: -cn[1]["weight"])[:10]
+        peak = top[0][1]["weight"] if top else 1
+        rows = []
+        for cat, n in top:
+            before = previous.get(cat, {}).get("weight", 0.0)
+            trend = "new" if not before else f"{(n['weight'] - before) / before:+.0%}"
+            tone = "up" if trend == "new" or n["weight"] > before * 1.2 else "down" if n["weight"] < before * 0.8 else ""
+            examples = "".join(
+                f"<li><span class='dim'>{e(created[:10])} {e(source)}</span> {e(summary)}"
+                f"{f' <a href={chr(34)}{e(url)}{chr(34)}>link</a>' if url else ''}"
+                f"{f'<blockquote>{e(chr(32).join(text.split())[:400])}</blockquote>' if text else ''}</li>"
+                for created, source, summary, url, text in sorted(n["examples"], reverse=True)[:6])
+            rows.append(
+                f"<details class='need'><summary><span class='grow'>{e(cat.replace('_', ' '))}</span>"
+                f"<span class='bar'><i style='width:{100 * n['weight'] / peak:.0f}%'></i></span>"
+                f"<span class='num'>{n['weight']:.1f}</span><span class='num trend {tone}'>{e(trend)}</span>"
+                f"<span class='dim num'>{n['items']} · {e('+'.join(sorted(n['sources'])))}</span></summary>"
+                f"<ul class='examples'>{examples}</ul></details>")
+        columns.append(f"<div><h3>{e(title)}</h3>{''.join(rows) or '<p class=empty>None in window.</p>'}</div>")
+    return card("What users raise, by decayed weight", f"<div class='cols'>{''.join(columns)}</div>", wide=True,
+                note="trend vs a week ago · click for the verbatim text")
+
+
+# ── Release health ──────────────────────────────────────────────
+
+def card_release():
+    status = (signals.METRICS / "release-status.md").read_text()
+    prod = re.search(r"\|\s*production\s*\|\s*(\S+)\s*\|\s*(\d+)\s*\|\s*(\w+)\s*\|\s*(\d+%)", status)
+    ios = re.search(r"Current live version:\*\*\s*v(\S+)", status)
+    updated = re.search(r"Last updated:\s*(\S+ \S+)", status)
+    stores = (f"<p><b>Play</b> {e(prod.group(1)) if prod else '?'} (vc{e(prod.group(2)) if prod else '?'}, "
+              f"{e(prod.group(4)) if prod else '?'}) · <b>App Store</b> {e(ios.group(1)) if ios else '?'}</p>")
+    v = signals.vitals()
+    if not v:
+        return card("Release health", stores + '<p class="empty">No vitals snapshot.</p>')
+    rates = "".join(
+        f"<tr><td class='num'>vc{e(vc)}</td><td class='num{' bad-text' if rate > CRASH_THRESHOLD else ''}'>{rate:.2f}%</td>"
+        f"<td class='dim num'>{users:,}</td></tr>" for vc, rate, users in v["crash_rate"])
+    if v["latest_missing"]:
+        rates += f"<tr><td class='num'>vc{e(v['latest'])}</td><td colspan=2 class='warn-text'>no crash-rate rows yet</td></tr>"
+        attention.append(("warn", f"vc{e(v['latest'])} has no crash-rate rows in the vitals snapshot"))
+    for vc, rate, _ in v["crash_rate"]:
+        if rate > CRASH_THRESHOLD and vc == v["crash_rate"][-1][0]:
+            attention.append(("bad", f"vc{e(vc)} crash rate {rate:.2f}% is over Play's {CRASH_THRESHOLD}% threshold"))
+    issues = "".join(
+        f"<tr><td>{badge('ANR' if 'not_responding' in i['type'] else 'crash', 'warn' if 'not_responding' in i['type'] else 'bad')}"
+        f"{' ' + badge('new', 'bad') if i['new'] else ''}</td><td class='mono'>{e(i['cause'])}</td>"
+        f"<td class='num'>{i['users']}</td><td class='dim num'>vc{e(i['first'])}–{e(i['last'])}</td></tr>"
+        for i in v["issues"])
+    return card("Release health", f"{stores}<div class='cols'>"
+                f"<div><h3>User-perceived crash rate · Play bar {CRASH_THRESHOLD}%</h3><table><thead><tr><th>Version</th>"
+                f"<th>Rate</th><th>User-days</th></tr></thead><tbody>{rates}</tbody></table></div>"
+                f"<div><h3>Top errors</h3><table><thead><tr><th></th><th>Cause</th><th>Users</th><th>Versions</th></tr>"
+                f"</thead><tbody>{issues}</tbody></table></div></div>",
+                wide=True, note=f"vitals to {e(v['freshness'])} · stores {e(updated.group(1) if updated else '?')}")
+
+
+# ── Freshness ───────────────────────────────────────────────────
+
+def freshness(con):
+    checks = [("GitHub triage", signals.get_state(con, "tick_at"), 1)]
+    checks.append(("Store reviews", signals.get_state(con, "reviews_fetched"), 8))
+    checks.append(("In-app feedback", signals.get_state(con, "advisory_updated"), 3))
+    v = signals.vitals()
+    checks.append(("Play vitals", v["generated_at"] if v else None, 3))
+    status = signals.METRICS / "release-status.md"
+    checks.append(("Store releases", datetime.fromtimestamp(status.stat().st_mtime, timezone.utc).isoformat()
+                   if status.exists() else None, 3))
+    chips = []
+    for name, when, max_days in checks:
+        try:
+            stale = not when or signals.now() - signals.parse_time(when) > timedelta(days=max_days)
+        except ValueError:
+            stale = True
+        if stale:
+            attention.append(("warn", f"{e(name)} is stale: last {ago(when) if when else 'never'}"))
+        chips.append(f"<span class='chip{' stale' if stale else ''}'>{e(name)} <b>{ago(when) if when else 'never'}</b></span>")
+    return "".join(chips)
+
+
+# ── Page ────────────────────────────────────────────────────────
+
+STYLE = """
+:root{--bg:#f6f7f9;--surface:#fff;--text:#16181d;--dim:#667085;--line:#e4e7ec;--accent:#3559e0;
+--ok:#067647;--ok-bg:#ecfdf3;--warn:#b54708;--warn-bg:#fffaeb;--bad:#b42318;--bad-bg:#fef3f2;--chip:#eef1f5;--bar:#3559e0}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1116;--surface:#161b22;--text:#e6e8eb;--dim:#8b949e;
+--line:#262c36;--accent:#7aa2ff;--ok:#56d364;--ok-bg:#12261a;--warn:#e3b341;--warn-bg:#2a2210;--bad:#ff7b72;--bad-bg:#2d1414;
+--chip:#1f2630;--bar:#7aa2ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+header{padding:20px 24px 8px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline}
+h1{font-size:18px;margin:0;font-weight:650}
+.built{color:var(--dim);font-size:13px}
+.chips{padding:0 24px 12px;display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--dim)}
+.chip b{color:var(--text);font-weight:600}.chip.stale{background:var(--warn-bg);color:var(--warn)}.chip.stale b{color:var(--warn)}
+.attention{margin:0 24px 16px;padding:10px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line)}
+.attention ul{margin:0;padding:0;list-style:none}.attention li{padding:2px 0}
+.attention li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--dim)}
+.attention li.bad::before{background:var(--bad)}.attention li.warn::before{background:var(--warn)}.attention li.ok::before{background:var(--ok)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(520px,1fr));gap:16px;padding:0 24px 32px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0;overflow-x:auto}
+.card.wide{grid-column:1/-1}
+h2{font-size:14px;margin:0 0 10px;font-weight:650;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+h2 .note{font-weight:400;color:var(--dim);font-size:12px}
+h3{font-size:12px;margin:14px 0 6px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-weight:500;color:var(--dim);font-size:12px;padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
+td{padding:5px 8px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}.dim{color:var(--dim)}.mono{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+.stale{color:var(--warn)}.bad-text{color:var(--bad);font-weight:600}.warn-text{color:var(--warn)}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:var(--chip);color:var(--dim);white-space:nowrap;margin-right:4px}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.warn{background:var(--warn-bg);color:var(--warn)}.badge.bad{background:var(--bad-bg);color:var(--bad)}
+details.row,details.need{border-bottom:1px solid var(--line)}details.row:last-child,details.need:last-child{border-bottom:0}
+details>summary{cursor:pointer;list-style:none}details>summary::-webkit-details-marker{display:none}
+details.row>summary,details.need>summary{display:flex;gap:8px;align-items:center;padding:6px 0;flex-wrap:wrap}
+details[open]>summary{color:var(--text)}
+.grow{flex:1 1 220px;min-width:0}.area{color:var(--dim);font-size:12px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:4px 0 12px;padding:10px 12px;background:var(--bg);border-radius:8px;font-size:13px}
+dt{color:var(--dim)}dd{margin:0;white-space:pre-wrap}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+details.need>summary{display:grid;grid-template-columns:minmax(0,1fr) 80px 40px 52px 150px;gap:10px}
+details.need>summary>span:last-child{text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:6px;background:var(--chip);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--bar)}
+.trend{text-align:right;color:var(--dim)}.trend.up{color:var(--bad)}.trend.down{color:var(--ok)}
+.examples{margin:0 0 10px;padding:8px 12px 8px 28px;background:var(--bg);border-radius:8px;font-size:13px}
+.examples li{margin:4px 0}
+blockquote{margin:4px 0 0;padding-left:10px;border-left:3px solid var(--line);color:var(--dim)}
+.headline{font-size:15px;margin:0 0 8px}
+.prose{font-size:13px}.prose p{margin:6px 0}.prose ol,.prose ul{padding-left:20px}
+details.more>summary{color:var(--accent);font-size:13px}
+.empty{color:var(--dim)}.error{color:var(--bad)}
+footer{padding:0 24px 24px;color:var(--dim);font-size:12px}
+@media (max-width:600px){header,.chips,footer{padding-left:16px;padding-right:16px}.attention{margin:0 16px 16px}
+main{padding:0 16px 24px;grid-template-columns:1fr}}
+"""
+
+
+def build():
+    con = signals.db()
+    chips = guarded("Freshness", lambda: freshness(con))
+    cards = [
+        guarded("GitHub issues, triaged on arrival", lambda: card_triage(con), wide=True),
+        guarded("Release health", card_release, wide=True),
+        guarded("In flight", card_sessions),
+        guarded("Open pull requests", card_prs),
+        guarded("Weekly judgment", card_judgment),
+        guarded("Plane · POC", card_plane),
+        guarded("What users raise", lambda: card_needs(con), wide=True),
+    ]
+    order = {"bad": 0, "warn": 1, "ok": 2}
+    strip = "".join(f"<li class='{level}'>{text}</li>" for level, text in sorted(attention, key=lambda a: order[a[0]]))
+    strip = f"<div class='attention'><ul>{strip}</ul></div>" if strip else ""
+    founder = f"<a href='file://{e(FOUNDER_DASHBOARD)}'>founder metrics</a>" if FOUNDER_DASHBOARD.exists() else ""
+    page = (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            f"<meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='refresh' content='300'>"
+            f"<title>PocketPal engineering</title><style>{STYLE}</style></head><body>"
+            f"<header><h1>PocketPal engineering</h1><span class='built'>built {signals.now().astimezone():%a %d %b %H:%M}"
+            f"{' · ' + founder if founder else ''}</span></header>"
+            f"<div class='chips'>{chips}</div>{strip}<main>{''.join(cards)}</main>"
+            f"<footer>Rebuilt by <code>tools/dashboard</code>. Signals: <code>docs/workflows/signals.md</code>. "
+            f"Local only; holds user text.</footer></body></html>")
+    OUT.parent.mkdir(exist_ok=True)
+    tmp = OUT.with_suffix(".tmp")
+    tmp.write_text(page)
+    tmp.replace(OUT)
+    print(OUT)
+
+
+if __name__ == "__main__":
+    build()

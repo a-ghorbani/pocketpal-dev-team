@@ -281,6 +281,8 @@ def cmd_tick(_):
         return
     con = db()
     pull_github(con)
+    set_state(con, "tick_at", now().isoformat())
+    con.commit()
     cmd_triage(["--apply"], con)
 
 
@@ -313,10 +315,11 @@ def needs(con, at):
     return acc
 
 
-def vitals_lines():
+def vitals():
+    """Play vitals from the advisory snapshot: crash rate per version code, and the top error issues."""
     path = METRICS / "play-vitals-raw.json"
     if not path.exists():
-        return ["- no vitals snapshot"]
+        return None
     raw = json.loads(path.read_text())
     by_version = {}
     for row in raw.get("crash_rate", {}).get("rows", []):
@@ -331,15 +334,30 @@ def vitals_lines():
     issues = sorted(issues, key=lambda i: -int(i.get("distinctUsers", 0)))
     seen = [int(i["lastAppVersion"]["versionCode"]) for i in issues if i.get("lastAppVersion")]
     latest = str(max(seen + [int(v) for v in versions] or [0]))
-    lines = [f"- snapshot {raw.get('generated_at', '?')[:10]}, data to {raw.get('crash_rate_freshness', '?')}"]
-    lines += [f"- vc{v}: user-perceived crash rate {100 * by_version[v][0] / by_version[v][1]:.2f}% "
-              f"over {int(by_version[v][1])} user-days" for v in versions if by_version[v][1]]
-    if latest not in by_version:
-        lines.append(f"- **vc{latest} (newest version in error issues) has no crash-rate rows in the snapshot**")
-    for i in issues[:5]:
-        new = " **new in latest**" if latest and i.get("firstAppVersion", {}).get("versionCode") == latest else ""
-        lines.append(f"- {i['type'].lower()} {i['cause']} — {i['distinctUsers']} users, "
-                     f"vc{i.get('firstAppVersion', {}).get('versionCode')}–{i.get('lastAppVersion', {}).get('versionCode')}{new}")
+    return {
+        "generated_at": raw.get("generated_at", "?"),
+        "freshness": raw.get("crash_rate_freshness", "?"),
+        "latest": latest,
+        "crash_rate": [(v, 100 * by_version[v][0] / by_version[v][1], int(by_version[v][1]))
+                       for v in versions if by_version[v][1]],
+        "latest_missing": latest not in by_version,
+        "issues": [{"type": i["type"].lower(), "cause": i["cause"], "users": int(i["distinctUsers"]),
+                    "first": i.get("firstAppVersion", {}).get("versionCode"),
+                    "last": i.get("lastAppVersion", {}).get("versionCode"),
+                    "new": i.get("firstAppVersion", {}).get("versionCode") == latest} for i in issues[:5]],
+    }
+
+
+def vitals_lines():
+    v = vitals()
+    if not v:
+        return ["- no vitals snapshot"]
+    lines = [f"- snapshot {v['generated_at'][:10]}, data to {v['freshness']}"]
+    lines += [f"- vc{vc}: user-perceived crash rate {rate:.2f}% over {users} user-days" for vc, rate, users in v["crash_rate"]]
+    if v["latest_missing"]:
+        lines.append(f"- **vc{v['latest']} (newest version in error issues) has no crash-rate rows in the snapshot**")
+    lines += [f"- {i['type']} {i['cause']} — {i['users']} users, vc{i['first']}–{i['last']}"
+              f"{' **new in latest**' if i['new'] else ''}" for i in v["issues"]]
     return lines
 
 

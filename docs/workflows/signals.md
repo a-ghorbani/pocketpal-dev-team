@@ -28,4 +28,8 @@ The digest ends in a judgment written by an LLM, which reads the data and decide
 - Flags stale or missing sources, because a quiet week from a dead feed is not good news.
 - Stays short: a headline sentence, then at most a screen. No restating the data.
 
-Judgment calls stay in the digest; the operator or the PM files the **ticket** calls.
+Judgment calls stay in the digest; the operator or the PM files the **ticket** calls. The advisory PM review reads the newest digest for its user-signal section instead of judging the reviews again.
+
+## Dashboard
+
+`tools/dashboard` writes `dashboard/index.html` (local, holds user text): triaged issues with their reasoning, release health, sessions and devices from agistry, open PRs, Plane POC in flight, the latest judgment, and the weighted needs with their verbatim text. A strip on top lists what needs a look, including stale sources. Business metrics stay on the advisory founder dashboard, linked from the header.
