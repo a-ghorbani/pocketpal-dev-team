@@ -1,7 +1,5 @@
 # Model Download (Android)
 
-**Not on `main` yet:** this describes branch `feature/TASK-20261004-1030` (resumable downloads with a user-initiated job on Android 14+). Until it merges, `main` downloads in a monolithic `DownloadWorker` observed through WorkManager LiveData.
-
 How an Android LLM model file gets from Hugging Face onto disk: scheduling, the shared download loop, resume safety, stop semantics, and the JS signals. Not covered: iOS downloads (RNFS in `DownloadManager`), TTS/ASR model downloads, and which models exist (`model-loading.md`). The User-Agent wire is in `deep-linking.md`.
 
 ## Code map
