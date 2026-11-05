@@ -1,8 +1,8 @@
 # User signals
 
-`tools/signals` turns what users report into work: GitHub bugs become Plane items as they arrive, and everything else feeds a weekly judgment. It never posts on GitHub. The store (`signals/`) and the dashboard are local only, because they hold user text; user text never goes into public artifacts.
+`tools/signals` turns what users report into work: bugs from GitHub and from email become Plane items as they arrive, and everything else feeds a weekly judgment. It never posts on GitHub. The store (`signals/`) and the dashboard are local only, because they hold user text; user text never goes into public artifacts.
 
-It works with three things outside this repo: Plane, the maintainer's tracker (POC is the PocketPal project; see `context/issue-tracking.md`); agistry, the local registry that relays agent messages to the maintainer (the `operator`) on Slack; and the maintainer's private metrics repo, which fetches store reviews, in-app feedback and Play vitals and runs a weekly product review.
+It works with four things outside this repo: Plane, the maintainer's tracker (POC is the PocketPal project; see `context/issue-tracking.md`); agistry, the local registry that relays agent messages to the maintainer (the `operator`) on Slack; the maintainer's private metrics repo, which fetches store reviews, in-app feedback and Play vitals and runs a weekly product review; and the maintainer's local mail reader, which syncs their inbox into a read-only store every morning.
 
 ## Paths
 
@@ -12,11 +12,12 @@ It works with three things outside this repo: Plane, the maintainer's tracker (P
   - sends a P0 to the maintainer through agistry.
 
   Fixability lives in Plane, never on GitHub: it routes our work, and `clear-fix` items are what the PM (`skills/pm`) dispatches first. The draft reply is stored, not posted.
+- **Fast path: email.** The same tick reads new mail that mentions PocketPal from the mail reader's store (`SIGNALS_MAIL_DB`), never the mailbox itself, and routes each thread once with a cheap model: **user** (a bug, question, feature request, or purchase problem), **business** (partners, investors, accelerators, press), or **noise** (marketing, automated notices). A user thread goes to the triager like an issue, with the maintainer's replies in it, and a bug gets a Plane item named by its summary, never by its sender. When the sender writes again, the thread is triaged again and the update goes onto the same Plane item. Business and noise threads are only listed on the dashboard; nothing answers mail.
 - **Aggregation path: reviews, in-app feedback, vitals.** These come read-only from the metrics repo (`shared-context/metrics`), which already sorts reviews and feedback into a taxonomy of pain points and feature requests. `tools/signals digest --notify` runs inside that repo's weekly pipeline, after its fetch and before its product review.
 
 ## Weighing
 
-Each item adds its source weight (GitHub 3 plus 0.5 per 👍, in-app feedback 1.5, review 1), halving every 10 days for pain points (cut at 30) and every 30 days for feature requests (cut at 90). An old need fades unless users keep raising it. The weight orders the data; it decides nothing.
+Each item adds its source weight (GitHub 3 plus 0.5 per 👍, email 3, in-app feedback 1.5, review 1), halving every 10 days for pain points (cut at 30) and every 30 days for feature requests (cut at 90). An old need fades unless users keep raising it. The weight orders the data; it decides nothing.
 
 ## Judgment
 
@@ -34,4 +35,4 @@ Judgment calls stay in the digest; the operator or the PM files the **ticket** c
 
 ## Dashboard
 
-`tools/dashboard` writes `dashboard/index.html` (local, holds user text): triaged issues with their reasoning, release health, sessions and devices from agistry, open PRs, Plane POC in flight, the latest judgment, and the weighted needs with their verbatim text. A strip on top lists what needs a look, including stale sources. Store and usage metrics stay on the metrics repo's own dashboard, linked from the header.
+`tools/dashboard` writes `dashboard/index.html` (local, holds user text): triaged issues and emails with their reasoning, the routed mail, release health, sessions and devices from agistry, open PRs, Plane POC in flight, the latest judgment, and the weighted needs with their verbatim text. A strip on top lists what needs a look, including stale sources. Store and usage metrics stay on the metrics repo's own dashboard, linked from the header.

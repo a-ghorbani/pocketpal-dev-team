@@ -203,7 +203,8 @@ def card_triage(con):
     rows.sort(key=lambda rv: rv[1]["severity"])
     out = []
     for r, v in rows:
-        number = r["id"][3:]
+        name = signals.ref(r["id"], r["title"])
+        link = f"<a href='{e(r['url'])}'>{e(name)}</a>" if r["url"] else badge("email")
         facts = [("Why this severity", v["reason"]), ("Investigation", v.get("investigation")),
                  ("Suspect", v.get("suspect")), ("Known", v["known"]),
                  ("Duplicates", ", ".join(f"#{d}" for d in v["duplicate_of"])),
@@ -215,18 +216,39 @@ def card_triage(con):
         plane = linkify(e(r["plane"])) if r["plane"] else '<span class="dim">no item</span>'
         out.append(
             f"<details class='row'><summary>"
-            f"<span class='num'><a href='{e(r['url'])}'>#{number}</a></span>"
+            f"<span class='num'>{link}</span>"
             f"{badge(v['severity'], SEVERITY_TONE[v['severity']])}{badge(v['kind'])}"
             f"{badge(v.get('fixability', 'n/a'), FIXABILITY_TONE.get(v.get('fixability'), 'neutral'))}"
             f"<span class='area'>{e(v['area'])}</span><span class='grow'>{e(v['summary'])}</span>"
             f"<span>{plane}</span><span class='dim num'>{ago(r['created_at'])}</span>"
             f"</summary><dl>{context}</dl></details>")
         if v["severity"] in ("P0", "P1") and v.get("fixability") == "clear-fix":
-            attention.append(("ok", f"#{number} is {v['severity']} and clear-fix: ready to dispatch"))
+            attention.append(("ok", f"{e(name)} is {v['severity']} and clear-fix: ready to dispatch"))
     body = "".join(out) or '<p class="empty">Nothing triaged in the last 30 days.</p>'
     total = con.execute("SELECT count(*) n, sum(cost) c FROM triage").fetchone()
-    return card("GitHub issues, triaged on arrival", body, wide=True,
+    return card("GitHub issues and user email, triaged on arrival", body, wide=True,
                 note=f"last 30 days · {total['n']} triaged in all, ${total['c'] or 0:.2f} · click a row for the reasoning")
+
+
+def card_mail(con):
+    since = (signals.now() - timedelta(days=14)).isoformat()
+    rows = con.execute("SELECT m.*, coalesce(nullif(t.plane, ''), m.plane) item FROM mail m "
+                       "LEFT JOIN triage t ON t.id = 'mail:' || m.thread WHERE m.last_at >= ? "
+                       "ORDER BY m.last_at DESC", (since,)).fetchall()
+    out = []
+    for r in rows:
+        if r["route"] == "noise":
+            continue
+        facts = [("Subject", e(r["subject"])), ("From", e(r["sender"])), ("Plane", linkify(e(r["item"] or "")))]
+        context = "".join(f"<dt>{k}</dt><dd>{val}</dd>" for k, val in facts if val)
+        out.append(f"<details class='row'><summary>{badge(r['route'], 'ok' if r['route'] == 'user' else 'neutral')}"
+                   f"<span class='grow'>{e(r['summary'])}</span><span class='dim num'>{ago(r['last_at'])}</span>"
+                   f"</summary><dl>{context}</dl></details>")
+    noise = sum(r["route"] == "noise" for r in rows)
+    body = ("".join(out) or '<p class="empty">No PocketPal mail in the last 14 days.</p>') + (
+        f"<p class='dim'>{noise} marketing or automated threads skipped.</p>" if noise else "")
+    return card("Email, routed", body,
+                note="last 14 days · PocketPal mail from littleThing · user threads go to triage above")
 
 
 # ── User signal ─────────────────────────────────────────────────
@@ -314,6 +336,7 @@ def card_release():
 
 def freshness(con):
     checks = [("GitHub triage", signals.get_state(con, "tick_at"), 1)]
+    checks.append(("Mail", signals.get_state(con, "mail_synced"), 2))
     checks.append(("Store reviews", signals.get_state(con, "reviews_fetched"), 8))
     checks.append(("In-app feedback", signals.get_state(con, "advisory_updated"), 3))
     v = signals.vitals()
@@ -397,8 +420,9 @@ def build():
     con = signals.db()
     chips = guarded("Freshness", lambda: freshness(con))
     cards = [
-        guarded("GitHub issues, triaged on arrival", lambda: card_triage(con), wide=True),
+        guarded("GitHub issues and user email, triaged on arrival", lambda: card_triage(con), wide=True),
         guarded("Release health", card_release, wide=True),
+        guarded("Email, routed", lambda: card_mail(con)),
         guarded("In flight", card_sessions),
         guarded("Open pull requests", card_prs),
         guarded("Weekly judgment", card_judgment),
