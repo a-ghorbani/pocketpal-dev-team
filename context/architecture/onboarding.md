@@ -45,7 +45,7 @@ Design source: Figma file `RZxDJea4t6jnBZrV4YBacF`, Onboarding section `884:2822
 - **No double finish:** a ref blocks re-entry into `finish`, and `isFinishing` disables the CTA.
 - **Pal identity:** `finish` finds an existing pal by `name === palDef.name && source === 'local'`. `initializePipPal` seeds Pip using the same key. Pip is defined twice, in `PalStore.initializePipPal` and `PAL_PIP`, and the two names must agree.
 - **Model id:** `entryId` = `repo/filename`, which equals the `Model.id` that `addHFModel` produces. The screen-6 selection, the downloaded check and the e2e testID all key on it.
-- **Registration:** every entry, preset repos included, goes through `registerOnboardingPalModel` → `addHFModel` (idempotent by id, so shared entries collapse), only in `finish`; Skip adds none. `siblings: []` means no projection model, and never upgrades an existing text-only record to vision (pending TASK-20261105-1609).
+- **Registration:** every entry, preset repos included, goes through `registerOnboardingPalModel` → `addHFModel` (idempotent by id, so shared entries collapse), only in `finish`; Skip adds none. `siblings: []` means no projection model, and never upgrades an existing text-only record to vision (pending #1053).
 - **Top chrome step:** comes from the route name (`chromeStepFromRouteName`), not from `onboardingState.currentStep`, which nothing reads.
 - **testIDs** (resolved by `e2e/pages/OnboardingPage.ts`, except `onboarding-device-chip`; extend, never rename):
 
