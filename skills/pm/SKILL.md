@@ -28,3 +28,4 @@ Join agistry as `pocketpal:pm` (the agistry skill; PMs of other projects use the
 5. **Evidence.** Open the story's `evidence.md` and check its receipts yourself: the claim row first (for a bug, red on `main`, green on the branch), then each risk row against the real system it names. Spot-check receipts rather than re-reviewing the diff. Name anything unverified.
 6. **Hand off.** Give the human the head, CI status, review verdicts, evidence, and follow-up tickets, plus a clear merge recommendation.
 7. **After merge.** Confirm it merged, then have the agent close tickets and remove worktrees, and confirm both happened.
+8. **Close the lane.** A lane's session stays open after its last step. Once you have verified its final receipt (finalization after a merge; for an investigation or review lane, its deliverable), its pane is idle, and it holds no agistry claims, close it: `tmux kill-session -t <session>`. Leave a lane open only while it still owes you something.
