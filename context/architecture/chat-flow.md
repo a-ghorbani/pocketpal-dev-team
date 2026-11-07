@@ -13,6 +13,7 @@ How a chat turn is sent, streamed, persisted and rendered: tool-call and reasoni
 | `src/hooks/useChatSession.ts` | send / stop, `prepareCompletion`, `applyEventToStore`, `deriveSnapshotFromResult`, catch path |
 | `src/services/agent/agentStateReducer.ts` | pure reducer from `AgentEvent` to `agentUiState` |
 | `src/store/ChatSessionStore.ts` | sessions, messages, step writers, run UI state, banner state, `groupedSessions`; composer drafts (`sessionDrafts`, `NEW_CHAT_DRAFT_KEY`, `restoreUnsentText`) |
+| `src/utils/exportUtils.ts`, `src/utils/importUtils.ts` | chat JSON export (`toExportedMessage`: raw stored metadata, `derivedText` as `text`) and import (`toMessage`, pending TASK-20261107-2340) |
 | `src/utils/keepAwake.ts` | `acquireKeepAwake()`: a counted hold that returns an idempotent release |
 | `src/utils/chat.ts` | `stepToApiMessages` (turn to flat OpenAI messages), `derivedText`, `visibleStepContent` (a step's on-screen text), `removeThinkingParts` |
 | `src/screens/ChatScreen/ChatScreen.tsx` | wires the hook into `ChatView`; reasoning pill cycle (`persistReasoning`) |
@@ -65,6 +66,7 @@ any ─step_started (initial or follow-up)→ prefill
 - Storage is rolled up: one `assistant_turn` row per turn, with outcomes nested in their step. Messages are stored newest-first (`[0]`). On the wire, `stepToApiMessages` flattens a step to an assistant message (`content`, `tool_calls`, `reasoning_content`), then one `tool` message per outcome (`src/utils/chat.ts:77`).
 - Orphan guard: a call with no outcome gets a synthetic `{role:'tool', content:'aborted'}` message (`chat.ts:99`). Strict Jinja templates reject an unanswered `tool_call_id`, and an abort mid-tool leaves one behind.
 - `step.toolOutcomes` is always a call-order prefix of `step.toolCalls`, because the runner yields finishes in call order even when calls settle out of order (`agent-runner.md`). Replay therefore emits real outcomes, then orphan stubs, in `toolCalls` order, matching the in-run messages and the KV-cache prefix; many chat templates pair tool responses by position.
+- *(pending TASK-20261107-2340)* **JSON import lifts exported `metadata.steps` to top-level `steps`** (`toMessage` in `importUtils.ts`), because `ChatSessionRepository.createSession` is the only writer of `metadata.steps` and sets it from `steps ?? []`; any caller that passes steps only inside `metadata` gets an empty reply. Malformed steps (non-objects, wrong field types) are dropped; a reply left with none is restored as one step from the exported `text`, else stays empty. Imported steps then seed the `read_url` allowlist like the original chat's (`pals-and-talents.md`).
 - `step.toolCalls[i].id === outcome.callId` holds by construction: `appendToolCall` runs once per step, on `step_finished`, with the runner's normalised ids. Token deltas never write `toolCalls` (`useChatSession.ts:374-390`).
 
 **Single writers**
