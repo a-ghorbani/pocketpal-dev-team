@@ -1,4 +1,4 @@
-# Local API server (pending #990)
+# Local API server
 
 ## Purpose
 

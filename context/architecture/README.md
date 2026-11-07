@@ -37,7 +37,7 @@ One file per **flow**, bounded by a single user-facing concept. Per-component is
 | `model-download.md` | Android model downloads: scheduling (UIDT on API 34+, WorkManager), the shared resumable loop, resume validation, stop semantics, JS signals | `DownloadModule`, `DownloadController`, `DownloadScheduler`, `DownloadEngine`, `DownloadJobService`, `DownloadBanner` |
 | `deep-linking.md` | inbound `pocketpal://` links and the Hugging Face User-Agent attribution wire | `useDeepLinking`, `hubRunLink`, `HubRunSheetHost`, `hfResolve`, `hfUserAgent` |
 | `benchmark-matrix.md` | on-device benchmark matrix runner and its config / merge / compare toolchain | `src/__automation__/`, `e2e/helpers/bench-runner.ts`, `e2e/scripts/` |
-| `local-api-server.md` | PocketPal serving its loaded model over an OpenAI-compatible HTTP API: listener lifecycle, HTTP guards, sharing the lease with chat (**pending #990**) | `LocalApiServerStore`, `src/services/localApiServer/`, `LocalApiServerCard` |
+| `local-api-server.md` | PocketPal serving its loaded model over an OpenAI-compatible HTTP API: listener lifecycle, HTTP guards, sharing the lease with chat | `LocalApiServerStore`, `src/services/localApiServer/`, `LocalApiServerCard` |
 | `app-icon.md` | launcher icon sources, generator, Android adaptive/themed and iOS appearances | `scripts/generate-app-icons.js`, `scripts/app-icon/`, `AppIcon.appiconset` |
 | `release.md` | Android native build, llama.rn payload variants (incl. Hexagon), payload gate; iOS RN build mode, native dependency patches, RN-upgrade audits | `scripts/verify-android-payload.js`, `scripts/android-payload-manifest.json`, `android/fastlane/`, `.github/actions/setup-hexagon-sdk/` |
 
