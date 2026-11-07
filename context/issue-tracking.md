@@ -33,6 +33,26 @@ When handing off to the orchestrator, include a `Source:` tag (`github` / `linea
 
 Found bugs are filed in Plane (`POC`) whatever the task's source; their IDs never reach GitHub.
 
+## Priority and the queue
+
+Priority says when an item should land, not how bad it felt when filed. Whoever files or re-ranks sets it by this table; the triager's severities map onto it (`P0` urgent … `P3` low).
+
+| Priority | Means |
+|---|---|
+| urgent | Users hit it in the current release: a crash or failure in a core flow (chat, model download or load), lost data, broken purchases, a security or privacy hole; or a store or legal deadline. It gets a lane within a day; at most 3 open, so a fourth means one is downgraded. |
+| high | Lands this release cycle: a real bug in a core flow with a workaround or on some devices, or roadmap work the operator scheduled. |
+| medium | Real, not this cycle. |
+| low | Nice to have. |
+
+- **Filing.** Review follow-ups and bugs found along the way start at medium or low. Urgent or high needs a receipt: a repro on `main` or a user report.
+- **Picking.** When a lane frees up, the PM takes: urgent; then `clear-fix` signals bugs; then high with user evidence (signals weight); then the operator's scheduled high work. Ties go to readiness and device availability. Product plans are the operator's to rank; the PM flags them, never reorders them.
+- **Weekly re-rank.** The PM, after the signals digest (`docs/workflows/signals.md`):
+  1. Checks every urgent or high item untouched for 30 days against `main` and the current release, then closes it (fixed: the PR; obsolete: why), downgrades it, or keeps it with a `[pm] checked: <receipt>` comment.
+  2. Confirms every In Progress item with no milestone for 14 days has a live lane, or moves it back to Todo.
+  3. Labels the next 5 items to pick `next`, removing the label from the rest.
+
+`./tools/pm-board` prints the `next` items and the stale urgent and high items under the active ones.
+
 ## Public-artifact hygiene
 
 Internal tracker IDs — `FOU-*`, `POC-*`, `PAL-*`, `ADV-*` — must **never** appear in public GitHub artifacts (PR title/body/comments, commit messages) or in product source/tests/configs. GitHub `#123` references are public and may be cited freely.

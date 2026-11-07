@@ -21,7 +21,7 @@ Join agistry as `pocketpal:pm` (the agistry skill; PMs of other projects use the
 
 ## Loop
 
-1. **Prioritize.** Look at Plane, open PRs with their CI, and who is already working (`agistry who`). Rank by value × urgency × readiness; `signals` items labelled `clear-fix` are triaged GitHub bugs ready to dispatch (`docs/workflows/signals.md`). Check the files and flows it will touch against open PRs and in-flight lanes; overlapping work waits or is sequenced. Name the pick and why in one line.
+1. **Prioritize.** Look at the board, open PRs with their CI, and who is already working (`agistry who`). Pick by the order in `context/issue-tracking.md` (Priority and the queue), starting from the `next` items, and run its weekly re-rank. Check the files and flows it will touch against open PRs and in-flight lanes; overlapping work waits or is sequenced. Name the pick and why in one line.
 2. **Dispatch.** Start a separate session running `start-task` (never as your subagent: it dispatches its own) or reach the existing PR's agent, with the reference, your scope intent, and `PM: <your agistry address>`.
 3. **Supervise.** Answer its questions quickly and watch for stalls.
 4. **Reviews.** The stages in `docs/workflows/pipeline.md` ran, an independent `/review-pr` covered the current head, and every GitHub comment (bot or human) was answered. Each finding is fixed, dismissed by the review's refutation (the orchestrator logs it) or by your ruling in `decisions.md`, or deferred to a filed ticket. New commits void an earlier approval. On a going-back signal (`docs/workflows/design-and-restarts.md`, Going back), send the work back instead of approving another round.
