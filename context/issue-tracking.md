@@ -25,11 +25,13 @@ When handing off to the orchestrator, include a `Source:` tag (`github` / `linea
 
 `start-task` posts one-line milestone comments (`[pr] #1012 · head abc1234`) and moves the state on internal work items; the PM reads them back as a board.
 
-| Tracker | Comment | State | Board |
-|---|---|---|---|
-| Plane | `./tools/plane comment POC <ref> "<line>"` | `./tools/plane set <ref> state="In Review"` | `./tools/pm-board [project]` |
-| Linear (legacy) | not supported; skip | not supported; skip | n/a |
-| GitHub | never: issues are public and milestones carry task IDs | n/a | n/a |
+| Tracker | Comment | State | Board | File a bug |
+|---|---|---|---|---|
+| Plane | `./tools/plane comment POC <ref> "<line>"` | `./tools/plane set <ref> state="In Review"` | `./tools/pm-board [project]` | `./tools/plane create "[Bug]: <title>" "<repro, log, main receipt>" POC` |
+| Linear (legacy) | not supported; skip | not supported; skip | n/a | n/a |
+| GitHub | never: issues are public and milestones carry task IDs | n/a | n/a | n/a (file in Plane) |
+
+Found bugs are filed in Plane (`POC`) whatever the task's source; their IDs never reach GitHub.
 
 ## Public-artifact hygiene
 
