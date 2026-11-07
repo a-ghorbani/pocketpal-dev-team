@@ -16,7 +16,7 @@ Run each role as a subagent with the handoff block as its prompt:
 
 Roles are leaves: only the orchestrator dispatches.
 
-**Devices and iOS.** Stage roles never call agistry. Before a stage that drives a phone (tester device rows, an architect device spike), the orchestrator claims one (`agistry.sh claim`), passes it as `DEVICE`, and releases it with a note when the stage returns. A stage marks rows that need iOS `needs ios-router` with the exact check; the orchestrator requests a worker from `ios-lab:router` (`skills/ios-router`), relays the check, and records the worker's receipts in those rows before routing on.
+**Devices and iOS.** Stage roles never call agistry. Before a stage that drives a phone (tester device rows, device spikes, an implementer's measured fixes), the orchestrator claims one (`agistry.sh claim`), passes it as `DEVICE`, and releases it with a note when the stage returns. A stage marks rows that need iOS `needs ios-router` with the exact check; the orchestrator requests a worker from `ios-lab:router` (`skills/ios-router`), relays the check, and records the worker's receipts in those rows before routing on.
 
 ## Handoff block
 
@@ -113,38 +113,22 @@ Stop only for:
 - `NEEDS_INPUT` (each question with a recommended answer), `ESCALATE`, or `BLOCKED` (environment or tooling; design conflicts are `DESIGN_INVALIDATED`) from any stage
 - `HAS_BLOCKERS` persisting after round 2 of a critic loop
 - incomplete required independent review artifacts
-- failed mandatory verification
+- failed mandatory verification, after `evidence-and-decisions.md`, A failing row
 - `BLOCKER` or `CONCERN` findings persisting after review round 2
+
+**Before stopping**, sort each open item: route a fact to the stage that proves it, an engineering choice to the architect; file a found bug; give a product call its numbers, options, and default. Stop only if what is left is a contract-shaping product call or a real block; other calls proceed on their defaults.
 
 The orchestrator sends a stop's questions to `operator` over agistry (AGENTS.md, Asking the operator); when a PM session runs the queue, to the PM first (`skills/pm`).
 
-## Evidence plan
+## Elsewhere
 
-See [`evidence-and-decisions.md`](evidence-and-decisions.md).
-
-## Decisions and product calls
-
-See [`evidence-and-decisions.md`](evidence-and-decisions.md).
+- Evidence plan, decisions and product calls: [`evidence-and-decisions.md`](evidence-and-decisions.md).
+- Going back, design exploration: [`design-and-restarts.md`](design-and-restarts.md).
+- Independent review loop, finalization: [`review-and-finalization.md`](review-and-finalization.md).
 
 ## Tracer slice
 
 Standard and complex work: the implementer first commits the thinnest end-to-end slice of the WHAT's core path; `pocketpal-reviewer` in slice mode (Architecture lens, plus any the orchestrator names) reviews the slice diff against the WHAT. A finding that contradicts a WHAT decision or premise comes back as `DESIGN_INVALIDATED`.
-
-## Going back
-
-`DESIGN_INVALIDATED` and restarts: see [`design-and-restarts.md`](design-and-restarts.md).
-
-## Independent review loop
-
-See [`review-and-finalization.md`](review-and-finalization.md).
-
-## Finalization after the human merges
-
-See [`review-and-finalization.md`](review-and-finalization.md).
-
-## Design exploration
-
-See [`design-and-restarts.md`](design-and-restarts.md).
 
 ## Redesign slices (Figma-pinned work)
 

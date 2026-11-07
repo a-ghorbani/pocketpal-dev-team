@@ -19,4 +19,4 @@ What must be shown for this change to count as done (`docs/workflows/evidence-an
 
 | ID | Proves | Source | How | Platform | When | Status | Receipt |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| E1 | <the claim, or one consequence of it> | claim / risk: <row> / WHAT §6x / fix R<n> | <command, spec, or device run> | iOS / Android / both / n/a | pre-PR / CI APK | planned / PASS / FAIL / BLOCKED: <why> / dropped: <reason> | <path, PR comment link, or output excerpt> |
+| E1 | <the claim, or one consequence of it> | claim / risk: <row> / WHAT §6x / fix R<n> | <command, spec, or device run> | iOS / Android / both / n/a | pre-PR / CI APK | planned / PASS / FAIL / ON MAIN: <size> / BLOCKED: <why> / dropped: <reason> | <path, PR comment link, or output excerpt> |

@@ -24,7 +24,7 @@ How a story's `evidence.md` and `decisions.md` are planned, filled, and read. Pi
 | imported or external data reaching a file, network, or render sink | a hostile input at each sink that is reachable on `main` |
 | voice, audio, mic, TTS / ASR engines | the voice specs and `tts-memory-profile`; a device run covering first-time setup, interruption, and a model that does not fit |
 | iOS-only code paths | a run through `ios-router`; this host has no iOS |
-| render-heavy paths, perf claims | the Reassure gate; an on-device A/B for any claimed speed-up or regression, interleaved in one session (iOS: A B B A, cooled; `skills/bench`) |
+| render-heavy paths, perf claims | the Reassure gate; an on-device A/B for any claimed speed-up or regression: the branch against `main` in one session, interleaved and cooled (`skills/bench`), with enough runs that the gap exceeds the run-to-run spread; one run decides nothing |
 
 | Stage | Evidence work |
 | --- | --- |
@@ -37,6 +37,18 @@ How a story's `evidence.md` and `decisions.md` are planned, filled, and read. Pi
 
 Any stage may add an item; dropping one needs a reason in its row. A capture is an evidence item whose receipt is an image.
 
+### A failing row
+
+A row that still fails after a fix (symptom present, metric missed) disproves a hypothesis; it is not a stop. Whoever ran it:
+
+1. **Finds why**: a profile or trace of the failure down to the hot path or `file:line`.
+2. **Sizes it against `main`** in the same session. Present on `main` at the same size and the row is not the claim row → a pre-existing limitation: filed (below), and the row closes as `ON MAIN: <size>` on the `main` receipt.
+3. **Otherwise sends it back with the cause**: `IMPLEMENTATION_BUG` when a fix fits the contract (the implementer tries two or three alternatives, each measured the same way, and keeps the best), `DESIGN_INVALIDATED` when none does (the architect spikes alternatives). A second failed round on the same cause is `DESIGN_INVALIDATED`; an amendment that still fails stops with the measured options.
+
+A tool over a resource limit (disk, trace size, time) gets a lighter instrument first: a shorter window, one metric, in-app frame or timing logs. Only then is the row `BLOCKED`.
+
+**Bugs found along the way.** A bug that reproduces on `main` and doesn't block the claim stays out of the PR. The stage records its repro, log, and `main` receipt; the orchestrator searches the tracker for it first (a match gets a comment with the new receipt) and otherwise files it (`context/issue-tracking.md`, Status updates, File a bug column) before its next stop or its finish. A follow-up list in a reply arms nothing.
+
 ## Decisions and product calls
 
 `decisions.md` logs every decision except the architect's engineering ones (WHAT §8); later stages and reviewers read it.
@@ -44,7 +56,7 @@ Any stage may add an item; dropping one needs a reason in its row. A capture is 
 | Kind | Who decides | Rule |
 | --- | --- | --- |
 | **Fact** (library behaviour, platform limit, what a server accepts) | nobody: it is proven | `(C)` read from code at `file:line`, or `(F)` proven by a spike with its receipt |
-| **Product call** (user-visible behaviour the request leaves open, copy, accepting a limitation or regression) | the operator | logged with a recommended default, citing `research.md` when it ran; one that shapes the contract is `NEEDS_INPUT`, the rest proceed on the default and are listed in the stage reply |
+| **Product call** (user-visible behaviour the request leaves open, copy, accepting a limitation or regression) | the operator | logged with a recommended default (a regression or limitation states its measured size against `main` and whether a user sees it), citing `research.md` when it ran; one that shapes the contract is `NEEDS_INPUT`, the rest proceed on the default and are listed in the stage reply. When the brief or a ruling sets a threshold, a result clearly on one side of it is decided, not asked; only a borderline result or one that changes the design goes back |
 | **Engineering choice** | the architect | a WHAT (D) row, defended against a real alternative |
 | **Prior decision** (existing code shaped that way on purpose) | its original PR | logged by the repro with the PR; a fix that undoes it is a product call |
 | **Operator or PM ruling** | as given | logged verbatim with its date |

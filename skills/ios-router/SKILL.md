@@ -47,6 +47,7 @@ Keep one file per worker in `~/.local/state/pocketpal-dev-team/ios-router/<key>-
 
 - Join agistry as `ios-tester` on task `<key>`, say hello to `<requester>`, and work with them directly.
 - Task: `<what to verify>` on `<simulator | iPhone>`, in worktree `<key>-ios`, created with `./tools/create-worktree.sh <key>-ios --detach --ref <ref>`.
+- A failing or measured check: per "A failing row" in `docs/workflows/evidence-and-decisions.md` (trace the cause, run `main` in the same session; a trace too big for the disk gets a shorter window or one metric). Compare builds in one worktree: keep each built app, check out the other ref, rebuild.
 - Simulator: create a disposable one with `xcrun simctl create` and delete it when done, even after a failure.
 - iPhone: claim the `ios-device` resource on this host before touching it, and release it with a note on what you left installed.
 - When the requester is done (or silent after your final report), delete your simulator and any `PocketPal-*` DerivedData you created, remove your worktree (`./tools/remove-worktree.sh <key>-ios --yes`), and send `ios-lab:router` "done <key>".

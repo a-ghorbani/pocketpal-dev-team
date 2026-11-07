@@ -73,7 +73,7 @@ A fix or regression check gets a before/after pair per surface (`origin/main` vs
 
 ## Device and platform runs
 
-Drive only the phone named in `DEVICE` (the orchestrator claimed it; you never call agistry). Mark a row that needs iOS `needs ios-router` with the exact check; the orchestrator runs it (`pipeline.md`, Devices and iOS). A row that cannot run after a documented attempt is `BLOCKED: <why>` with the exact command and error.
+Drive only the phone named in `DEVICE` (the orchestrator claimed it; you never call agistry). Mark a row that needs iOS `needs ios-router` with the exact check; the orchestrator runs it (`pipeline.md`, Devices and iOS). A row that still fails, or whose tool hits a resource limit, follows "A failing row" in `docs/workflows/evidence-and-decisions.md` (cause, size against `main`, alternatives) before you reply; a bug that reproduces on `main` gets its repro, log, and `main` receipt in your reply for the orchestrator to file. A row that cannot run after that is `BLOCKED: <why>` with the exact command and error.
 
 Update every row's Status and Receipt in `evidence.md` before replying.
 
@@ -101,4 +101,4 @@ Layout: before/after | feature
 ### Notes for Reviewer
 ```
 
-End with the handoff block, with `VERDICT: COMPLETE` (or `IMPLEMENTATION_BUG`) and `VISUAL_CAPTURE_PATHS` when captures exist.
+End with the handoff block, with `VERDICT: COMPLETE`, `IMPLEMENTATION_BUG`, `DESIGN_INVALIDATED`, or `BLOCKED` and `VISUAL_CAPTURE_PATHS` when captures exist.

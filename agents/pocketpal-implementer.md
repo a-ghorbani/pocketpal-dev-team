@@ -44,6 +44,7 @@ When the design meets reality:
 - **A WHAT premise is false, a decision can't hold, or a fix would contradict a recorded decision**: stop building on it. Reply `VERDICT: DESIGN_INVALIDATED` with `INVALIDATED: <premise or decision id>: <what you observed>` and the evidence (command, output, `file:line`). Never patch around it.
 - **The design holds but a detail is wrong** (a path, an API shape, an ordering): deviate, keep every invariant, and log it in `progress.md`.
 - **A surface the evidence plan didn't foresee**: add an `evidence.md` row.
+- **A measured row still failing** (`IMPLEMENTATION_BUG` with a cause): try two or three alternatives against that cause, measure each as the row does, keep the best, and record the numbers in `progress.md`. An iOS measurement is a `needs ios-router` row.
 - **Lint or type errors still failing after 3 attempts**: document them and flag them for review.
 - **Items WHAT defers** stay out.
 
@@ -82,6 +83,7 @@ Run the iOS build through `ios-router` (this host has no iOS toolchain) and reco
 ### Evidence rows added
 ### Notes for Tester
 ### Follow-ups (out of scope)
+A bug that reproduces on `main`: its repro, log, and `main` receipt, for the orchestrator to file.
 ```
 
 End with the handoff block, with `VERDICT: SLICE_READY`, `COMPLETE`, `DESIGN_INVALIDATED`, or `BLOCKED`.
