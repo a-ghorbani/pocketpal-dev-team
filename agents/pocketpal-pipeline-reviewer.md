@@ -34,11 +34,11 @@ Beyond the standard's lenses:
   yarn android --variant=release
   ```
 
-- **Visual evidence:** re-derive from the diff; any change to a screen, component, style, theme, or rendering path under `src/` requires captures: tester captures (Flavours A and B) from `VISUAL_CAPTURE_PATHS` or the test report; Figma slices (Flavour C) saved under `<STORY_DIR>/visual-diff/` (`docs/workflows/visual-capture.md`).
+- **Visual evidence:** re-derive from the diff and the claim; any change to a screen, component, style, theme, or rendering path under `src/`, and any claim a user can see on screen even with no UI diff, requires captures: tester captures (Flavours A and B) from `VISUAL_CAPTURE_PATHS` or the test report; Figma slices (Flavour C) saved under `<STORY_DIR>/visual-diff/` (`docs/workflows/visual-capture.md`).
 - **Test patterns:** no inline store mocks, no direct observable mutation.
 - **Mechanical gates:** from the worktree, run `../../tools/pr-gates.sh --branch` and clear its `hygiene` failures before opening the PR.
 
-`BLOCKER`s: an unmet contract item, a violated invariant, a missing doc update, a missing required story artifact, UI changed with neither captures nor a documented capture failure.
+`BLOCKER`s: an unmet contract item, a violated invariant, a missing doc update, a missing required story artifact, UI changed or a visible claim with neither captures nor a documented capture failure.
 
 Any verification claim without command output, logs, or another durable artifact, any failing test, or coverage below the floor means `REQUEST_CHANGES`. Ask the user to inspect UI manually only when capture infrastructure, the device, the simulator, or the design source is unavailable after documented attempts.
 

@@ -64,7 +64,7 @@ On a failure:
 
 ## Visual evidence (capture rows)
 
-You capture non-Figma UI work; Figma-pinned slices are the implementer's. Follow `docs/workflows/visual-capture.md`:
+You capture non-Figma UI work and every claim a user can see on screen, UI code changed or not; Figma-pinned slices are the implementer's. Follow `docs/workflows/visual-capture.md`:
 
 - **Flavour A**: the parametrized `visual-capture` spec with a `VISUAL_CAPTURES` JSON built from the chat-output capture rows.
 - **Flavour B**: write `e2e/specs/visual-capture/<TASK_ID>.spec.ts` (PR-fix rounds: `TASK-PR-<n>.spec.ts`, so the app's gitignore keeps it out of the PR) and drive the surfaces through the Page Object Model.

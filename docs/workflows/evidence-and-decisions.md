@@ -6,7 +6,7 @@ How a story's `evidence.md` and `decisions.md` are planned, filled, and read. Pi
 
 `evidence.md` (`templates/evidence-template.md`) lists what the change must show to count as done:
 
-1. **The claim.** A bug: the reporter's symptom reproduced on `main` (red) before the fix, then the same steps on the branch (green). A feature: the done check in the requester's words, one that can fail.
+1. **The claim.** A bug: the reporter's symptom reproduced on `main` (red) before the fix, then the same steps on the branch (green). A feature: the done check in the requester's words, one that can fail. When a user can see the symptom or the result on screen (missing, empty or wrong content, an error, a stuck state), the claim also gets device captures on the PR: before/after for a bug, one per state for a feature. Passing tests and a diff with no UI code don't waive them; only a claim no screen shows (a number, a log, internal state) skips them, with that reason in its row.
 2. **Where** it must hold: platforms; real system vs fake.
 3. Every risk row below that matches what the request touches.
 

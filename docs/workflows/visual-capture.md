@@ -14,13 +14,14 @@ Decision rule:
 
 - "Send a prompt, screenshot the response" → Flavour A.
 - "Drive Appium to a non-chat surface that isn't tied to a Figma spec" → Flavour B.
+- "A flow Appium can't drive (system file picker, share sheet, another app)" → capture it by hand on a device: the same before/after pairs, with the steps recorded beside the shots.
 - "Implementing a Figma node id" → Flavour C (mandatory side-by-sides in the story dir, posted to the PR; the parity reviewer is a pipeline gate).
 
 ## Ownership
 
 | Step | Owner |
 | --- | --- |
-| Decide whether evidence is required | `pocketpal-intake` adds capture rows to `evidence.md` from the claim; architect and implementer add rows for surfaces they touch; `pocketpal-pipeline-reviewer` **re-derives it from the diff** so a missing row can't skip the gate. Any `src/` change to a screen, component, style, theme, or rendering path ⇒ required. |
+| Decide whether evidence is required | `pocketpal-intake` adds capture rows to `evidence.md` from the claim; architect and implementer add rows for surfaces they touch; `pocketpal-pipeline-reviewer` **re-derives it from the diff** so a missing row can't skip the gate. Any `src/` change to a screen, component, style, theme, or rendering path ⇒ required. So is any claim a user can see on screen, even when the diff touches no UI code (a data fix that brings back missing replies): the claim row's receipt is a before/after on a device. |
 | Produce captures (Flavour A / B) | `pocketpal-tester` writes the PNGs and hands their paths to the reviewer in the Test Report. |
 | Produce captures (Flavour C) | `pocketpal-implementer` via the `figma-implement` skill. |
 | Post captures to the PR | `pocketpal-pipeline-reviewer` (Flavour C pairs included), immediately after `tools/ghb pr create`, via `tools/post-pr-visual-evidence.sh`. |

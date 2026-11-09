@@ -75,7 +75,7 @@ Save `<STORY_DIR>/evidence.md` from the template, working from the claim, not th
 - **Bug**: the reporter's exact symptom, in their words and numbers, as repro steps on `main`, plus the expected result after the fix.
 - **Feature**: the done check in the requester's words, able to pass or fail.
 
-Name the platforms and real systems the claim depends on, and add a row per matching risk row in the pipeline's table. A visible change gets capture rows; a behaviour change with no UI still gets a device or e2e row.
+Name the platforms and real systems the claim depends on, and add a row per matching risk row in the pipeline's table. A claim a user can see on screen gets capture rows (before/after for a bug), even when the fix touches no UI code; a behaviour change no screen shows still gets a device or e2e row.
 
 Seed `<STORY_DIR>/decisions.md` from its template with the product calls from step 3, or an empty table.
 
