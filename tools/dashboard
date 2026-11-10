@@ -337,7 +337,7 @@ def card_release():
 def freshness(con):
     checks = [("GitHub triage", signals.get_state(con, "tick_at"), 1)]
     checks.append(("Mail", signals.get_state(con, "mail_synced"), 2))
-    checks.append(("Store reviews", signals.get_state(con, "reviews_fetched"), 8))
+    checks.append(("Store reviews", signals.get_state(con, "reviews_fetched"), 3))
     checks.append(("In-app feedback", signals.get_state(con, "advisory_updated"), 3))
     v = signals.vitals()
     checks.append(("Play vitals", v["generated_at"] if v else None, 3))
