@@ -409,6 +409,11 @@ def cmd_tick(_):
         pull_mail(con)
     except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, sqlite3.Error) as e:
         print(f"mail: {e}", file=sys.stderr)
+    caches = [METRICS / ".reviews-cache.json", METRICS / ".feedback-cache.json"]
+    changed = str(max((c.stat().st_mtime for c in caches if c.exists()), default=0))
+    if changed != get_state(con, "advisory_mtime"):
+        pull_advisory(con)
+        set_state(con, "advisory_mtime", changed)
     set_state(con, "tick_at", now().isoformat())
     con.commit()
     cmd_triage(["--apply"], con)
