@@ -226,7 +226,7 @@ def card_triage(con):
             attention.append(("ok", f"{e(name)} is {v['severity']} and clear-fix: ready to dispatch"))
     body = "".join(out) or '<p class="empty">Nothing triaged in the last 30 days.</p>'
     total = con.execute("SELECT count(*) n, sum(cost) c FROM triage").fetchone()
-    return card("GitHub issues, email and TestFlight, triaged on arrival", body, wide=True,
+    return card("User reports, triaged on arrival", body, wide=True,
                 note=f"last 30 days · {total['n']} triaged in all, ${total['c'] or 0:.2f} · click a row for the reasoning")
 
 
@@ -420,7 +420,7 @@ def build():
     con = signals.db()
     chips = guarded("Freshness", lambda: freshness(con))
     cards = [
-        guarded("GitHub issues, email and TestFlight, triaged on arrival", lambda: card_triage(con), wide=True),
+        guarded("User reports, triaged on arrival", lambda: card_triage(con), wide=True),
         guarded("Release health", card_release, wide=True),
         guarded("Email, routed", lambda: card_mail(con)),
         guarded("In flight", card_sessions),
