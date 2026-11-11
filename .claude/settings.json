@@ -18,8 +18,7 @@
       "Write"
     ],
     "ask": [
-      "Bash(git reset:*)",
-      "Bash(git rebase:*)"
+	"Bash(git reset --hard:*)"
     ],
     "deny": [
       "Bash(rm -rf:*)",
