@@ -198,13 +198,13 @@ FIXABILITY_TONE = {"clear-fix": "ok", "needs-review": "warn", "lacking-context":
 def card_triage(con):
     since = (signals.now() - timedelta(days=30)).isoformat()
     rows = [(r, json.loads(r["verdict"])) for r in con.execute(
-        "SELECT t.*, s.title, s.url, s.created_at FROM triage t JOIN signal s USING (id) "
+        "SELECT t.*, s.title, s.url, s.created_at, s.source FROM triage t JOIN signal s USING (id) "
         "WHERE s.created_at >= ? ORDER BY s.created_at DESC", (since,))]
     rows.sort(key=lambda rv: rv[1]["severity"])
     out = []
     for r, v in rows:
         name = signals.ref(r["id"], r["title"])
-        link = f"<a href='{e(r['url'])}'>{e(name)}</a>" if r["url"] else badge("email")
+        link = f"<a href='{e(r['url'])}'>{e(name)}</a>" if r["url"] else badge(r["source"])
         facts = [("Why this severity", v["reason"]), ("Investigation", v.get("investigation")),
                  ("Suspect", v.get("suspect")), ("Known", v["known"]),
                  ("Duplicates", ", ".join(f"#{d}" for d in v["duplicate_of"])),
@@ -226,7 +226,7 @@ def card_triage(con):
             attention.append(("ok", f"{e(name)} is {v['severity']} and clear-fix: ready to dispatch"))
     body = "".join(out) or '<p class="empty">Nothing triaged in the last 30 days.</p>'
     total = con.execute("SELECT count(*) n, sum(cost) c FROM triage").fetchone()
-    return card("GitHub issues and user email, triaged on arrival", body, wide=True,
+    return card("GitHub issues, email and TestFlight, triaged on arrival", body, wide=True,
                 note=f"last 30 days · {total['n']} triaged in all, ${total['c'] or 0:.2f} · click a row for the reasoning")
 
 
@@ -420,7 +420,7 @@ def build():
     con = signals.db()
     chips = guarded("Freshness", lambda: freshness(con))
     cards = [
-        guarded("GitHub issues and user email, triaged on arrival", lambda: card_triage(con), wide=True),
+        guarded("GitHub issues, email and TestFlight, triaged on arrival", lambda: card_triage(con), wide=True),
         guarded("Release health", card_release, wide=True),
         guarded("Email, routed", lambda: card_mail(con)),
         guarded("In flight", card_sessions),
