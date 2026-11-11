@@ -43,7 +43,7 @@ How a chat turn is sent, streamed, persisted and rendered: tool-call and reasoni
 2. The hook runs `for await` over `runAgent`. Each event goes through `agentStateReducer`, then `applyEventToStore`.
 3. `applyEventToStore` routes events to store writes:
    - `step_started` → `pushAgentStep`
-   - `token` → `updateActiveStepStreaming` (throttled to 30 ms), plus the TTS chunk and learn-from-stream
+   - `token` → `updateActiveStepStreaming` (throttled to 30 ms; pending #995: always applied from the trailing timer, so tokens queued behind a slow render merge into one apply), plus the TTS chunk and learn-from-stream
    - `step_finished` → `appendToolCall`, then `finalizeActiveStep`
    - `tool_call_finished` → `appendToolOutcome`
    - `run_finished` → `updateMessage`, then `recordCompletionSnapshot`
