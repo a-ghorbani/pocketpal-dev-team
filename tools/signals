@@ -37,6 +37,7 @@ ASC_KEYS = ("APPSTORE_KEY_ID", "APPSTORE_ISSUER_ID", "APPSTORE_KEY_PATH")  # App
 TESTFLIGHT = STORE / "testflight"  # crash logs and screenshots, named by submission id
 TESTFLIGHT_DAYS = 30  # how far back the first TestFlight pull reaches
 AGISTRY = Path.home() / ".claude/skills/agistry/agistry.sh"
+PM = "pocketpal:pm"  # the address skills/pm joins agistry as
 MODEL = os.environ.get("SIGNALS_MODEL", "opus")
 JUDGE_MODEL = os.environ.get("SIGNALS_JUDGE_MODEL", "opus")
 ROUTER_MODEL = os.environ.get("SIGNALS_ROUTER_MODEL", "haiku")
@@ -403,10 +404,19 @@ def run_triager(con, sid):
                "--allowedTools", *TRIAGE_TOOLS)
 
 
-def notify(text):
+def notify(text, to="operator"):
     if AGISTRY.exists():
         env = {**os.environ, "AGISTRY_SESSION_ID": os.environ.get("AGISTRY_SESSION_ID", "pocketpal-signals")}
-        subprocess.run([str(AGISTRY), "send", "operator", text], capture_output=True, timeout=30, env=env)
+        subprocess.run([str(AGISTRY), "send", to, text], capture_output=True, timeout=30, env=env)
+
+
+def tell_pm(con, item, verdict, name):
+    """A P0 or P1 on Plane goes to the PM, once per item and severity; the board covers the rest."""
+    if verdict["severity"] not in ("P0", "P1") or get_state(con, f"pm:{item}") == verdict["severity"]:
+        return
+    notify(f"[signals] {item} from {name}: {verdict['severity']} {verdict['kind']}, {verdict['fixability']}, "
+           f"area {verdict['area']}: {verdict['summary']}", PM)
+    set_state(con, f"pm:{item}", verdict["severity"])
 
 
 def cmd_triage(args, con=None):
@@ -439,6 +449,8 @@ def cmd_triage(args, con=None):
             notify(f"[signals] P0 in {'GitHub ' if number else ''}{name} ({verdict['area']}): "
                    f"{verdict['summary']} — {verdict['reason']}")
             con.execute("UPDATE triage SET notified=1 WHERE id=?", (sid,))
+        if plane and not only:
+            tell_pm(con, plane, verdict, name)
         con.commit()
         print(f"{name} {verdict['severity']} {verdict['kind']} {verdict['fixability']} [{verdict['area']}] "
               f"labels={applied or verdict['labels']} dup={verdict['duplicate_of']} plane={plane or '-'} "
@@ -651,7 +663,8 @@ def cmd_digest(args):
     path.write_text(text)
     print(text)
     if "--notify" in args:
-        notify(f"[signals] weekly digest: {judgment['headline']} — {path}")
+        for to in ("operator", PM):
+            notify(f"[signals] weekly digest: {judgment['headline']} — {path}", to)
 
 
 def run_judge(data):

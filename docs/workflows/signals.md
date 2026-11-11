@@ -9,7 +9,8 @@ It works with four things outside this repo: Plane, the maintainer's tracker (PO
 - **Fast path: GitHub issues.** `tools/signals tick` runs every 15 minutes from cron. It pulls new issues, and the `pocketpal-triager` role judges each one: kind, severity, area, taxonomy category, duplicates, known cause, missing details, and a draft reply. For a bug it also reads the code and its recent history, names a suspect change, and gives a fixability verdict. The tool then:
   - applies the GitHub type labels (allowlist only, and only to issues nobody has labelled yet);
   - for a bug, comments on the Plane item that already tracks it, or creates one in POC (Backlog, priority from severity, labels `Bug`, `signals`, and the fixability: `clear-fix`, `needs-review` or `lacking-context`);
-  - sends a P0 to the maintainer through agistry.
+  - sends a P0 to the maintainer through agistry;
+  - tells the PM (`pocketpal:pm` on agistry) about a P0 or P1 with its Plane item, once per item and severity. P2 and P3 wait on the board.
 
   Fixability lives in Plane, never on GitHub: it routes our work, and `clear-fix` items are what the PM (`skills/pm`) dispatches first. The draft reply is stored, not posted.
 - **Fast path: email.** The same tick reads new mail that mentions PocketPal from the mail reader's store (`SIGNALS_MAIL_DB`), never the mailbox itself, and routes each thread once with a cheap model: **user** (a bug, question, feature request, or purchase problem), **business** (partners, investors, accelerators, press), or **noise** (marketing, automated notices). A user thread goes to the triager like an issue, with the maintainer's replies in it, and a bug gets a Plane item named by its summary, never by its sender. When the sender writes again, the thread is triaged again and the update goes onto the same Plane item. Business and noise threads are only listed on the dashboard; nothing answers mail.
@@ -32,7 +33,7 @@ The digest ends in a judgment written by an LLM, which reads the data and decide
 - Flags stale or missing sources, because a quiet week from a dead feed is not good news.
 - Stays short: a headline sentence, then at most a screen. No restating the data.
 
-Judgment calls stay in the digest; the operator or the PM files the **ticket** calls. The weekly product review reads the newest digest for its user-signal section instead of judging the reviews again.
+Judgment calls stay in the digest; the operator or the PM files the **ticket** calls. The digest's path goes to both through agistry; for the PM it is the cue for the weekly re-rank (`context/issue-tracking.md`). The weekly product review reads the newest digest for its user-signal section instead of judging the reviews again.
 
 ## Dashboard
 
