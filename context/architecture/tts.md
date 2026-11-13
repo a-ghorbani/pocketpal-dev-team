@@ -79,7 +79,7 @@ System group: `VoicePickerView` reads `getSystemVoices()` plus `getPhoneLocale()
 - **A downloaded Supertonic style is used from the next `acquire`**. After a real download (never the exists fast path), `ensureVoiceFile` calls `ttsRuntime.invalidate('supertonic')`; the reload happens at the next `acquire`, never under an active stream. Kokoro and Kitten downloads don't invalidate.
 
 - **"Needs internet" comes only from `requiresNetwork`**: set by `getSystemVoices` only when the library's optional `networkConnectionRequired` is `true`, and copied into `currentVoice` only when true. Never from the name or `Platform`; `undefined` (iOS, or a library without the field) shows no label and counts as installed.
-- **A system row's id is the OS identifier**: naming, dedupe and order never change what reaches `Speech.speak`.
+- **A system row's id is the OS identifier**: naming, dedupe and order never change the id that reaches the OS engine (pending #1073: through the one-shot stream, not `Speech.speak`).
 - **Catalog rules live in `voices.ts` / `catalog.ts`**; the view and `HeroRow` render what they return. The catalog read is `Speech.getAvailableVoices` alone, never `Speech.initialize` (the runtime's).
 
 ## Traps and decisions
