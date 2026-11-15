@@ -42,7 +42,7 @@ On mount the screen calls `checkGpuSupport()` and `getDeviceOptions()`. `inferBa
   - `userTTSOverride` → `ttsStore.setUserTTSOverride`
   - HF token → `hfStore.setToken / clearToken` (from `HFTokenSheet`); `useHfToken` → `hfStore.setUseHfToken`
   - search prefs → `searchProviderStore.setActiveProvider / setResultCount / setConsent`; keys → `setKey / clearKey`
-  - purchases → only `purchaseStore.restore` / `requestLink` / `link` (`in-app-purchase.md`). The card lists `active | granted | unfulfillable | held_invalid` records, never account-only Pals, and hides when billing is unavailable and nothing was bought, and always in a non-store build (`isStoreBuild()` false) (pending TASK-20261115-1402).
+  - purchases → only `purchaseStore.restore` / `requestLink` / `link` (`in-app-purchase.md`). The card lists `active | granted | unfulfillable | held_invalid` records, never account-only Pals, and hides when billing is unavailable and nothing was bought, and always in a non-store build (`isStoreBuild()` false) (pending #1080).
   - account → only `deleteAccount()` (`palshub-auth.md`).
   - local API server → only the `localApiServerStore` setters (`setEnabled`, which starts nothing while Plus is locked; the locked switch opens the teaser, whose Get Plus calls `openPlus({onUnlocked})`; `setPort`, `setLanEnabled`, `setApiKey` / `clearApiKey`); port, LAN and key are editable only while the server is stopped, and the key value is never rendered (`local-api-server.md`).
   - *(PR #921 only)* custom tools → **nothing**. The card only reads the count and navigates to `ROUTES.CUSTOM_TOOLS`; every write belongs to the manager and editor (`custom-tools.md`). The route is hidden from the drawer sidebar (`drawerItemStyle: {display:'none'}`), so the card is the only way in.
@@ -53,7 +53,7 @@ On mount the screen calls `checkGpuSupport()` and `getDeviceOptions()`. `inferBa
   - `speculative-*`, `device-option-{cpu,gpu,hexagon}`, `gpu-layers-slider`, `dark-mode-switch`, `display-memory-usage-switch`
   - `language-selector-button`, `language-sheet`, `language-search`, `language-option-<lang>`
   - *(PR #921 only)* `custom-tools-card`, `custom-tools-open-button` (additive)
-  - `purchases-card`, `settings-restore-purchases`, `settings-link-purchases` (additive; the link row hides when signed in and everything is linked; store builds only (pending TASK-20261115-1402))
+  - `purchases-card`, `settings-restore-purchases`, `settings-link-purchases` (additive; the link row hides when signed in and everything is linked; store builds only (pending #1080))
   - `account-card`, `settings-delete-account` (additive; hidden while signed out)
   - `local-api-server-card`, `-switch`, `-port-input`, `-lan-switch`, `-key-button`, `-url` (running only), `-error` (failed only), `-key-input` / `-key-save` (in the key `Sheet`), `-lock` (Plus locked only), `-teaser`, `-teaser-get-plus`, `-teaser-not-now` (in the teaser `Sheet`) (additive)
 
