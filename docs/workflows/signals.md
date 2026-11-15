@@ -39,4 +39,13 @@ Judgment calls stay in the digest; the operator or the PM files the **ticket** c
 
 ## Dashboard
 
-`tools/dashboard` writes `dashboard/index.html` (local, holds user text): triaged reports with their reasoning, the routed mail, release health, sessions and devices from agistry, open PRs, Plane POC in flight, the latest judgment, and the weighted needs with their verbatim text. A strip on top lists what needs a look, including stale sources. Store and usage metrics stay on the metrics repo's own dashboard, linked from the header.
+`tools/dashboard` writes `dashboard/index.html` (local, holds user text) every 5 minutes. It reads Plane live: one paginated list of POC items (state, priority, labels, last activity), and the comments of open items, cached in `signals/plane-comments.json` by each item's last activity and read at most 20 items a build (Plane allows about 60 calls a minute across our tools).
+
+- **User reports.** One row per Plane item, with its live state and priority, its owner, and how many reports it carries; a bug with no item stands alone. Open rows sort by priority, then oldest first; a row opens to the latest Plane comment and each report's reasoning. Items closed in the last 30 days sit collapsed below; older ones drop off.
+- **Requests.** Feature requests and questions with no Plane item, from the last 90 days, grouped by taxonomy theme with counts, so repeats show.
+- **Plane · POC.** Items In Review and In Progress (and urgent or high in Todo or Backlog), with who is on each and their last activity.
+- **Owner.** A live lane (an agistry session in this checkout named by the ref or by a `TASK-…` id its milestones carry, or a `pocketpal-lane-poc<N>` tmux pane), the PM's waiting-on, or a Plane assignee.
+- **Waiting-on.** The PM's newest `[pm]` comment on an item holds its `waiting-on: <what> · check <time>`; the time is a date, a date and time, or a time on the day of the comment. A newer `[pm]` comment replaces it.
+- **Attention strip.** Only what needs someone now: an open urgent item, or a high one from a user report, with no lane, assignee or waiting-on; a waiting-on past its check; an item In Progress with no Plane activity for 3 days; failing CI on an active PR; crash rate over Play's bar; stale sources. Closed items never show.
+
+Also on the page: the routed mail, release health, sessions and devices from agistry, open PRs, the latest judgment, and the weighted needs with their verbatim text. Store and usage metrics stay on the metrics repo's own dashboard, linked from the header.

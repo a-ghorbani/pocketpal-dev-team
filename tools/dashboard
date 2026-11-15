@@ -8,6 +8,7 @@ metrics repo's dashboard, which this page links to.
 Reads agistry (sessions, devices), Plane POC, open PRs, the signals store (tools/signals) and the
 advisory metrics. A source that fails shows as an error on its card; the rest of the page still builds.
 """
+import functools
 import html
 import importlib.machinery
 import importlib.util
@@ -23,6 +24,9 @@ OUT = ROOT / "dashboard" / "index.html"
 PLANE_URL = "https://app.plane.so/gooya/browse/{}/"
 METRICS_DASHBOARD = Path.home() / "Dev/founder-advisory-board/dashboards/founder/index.html"
 CRASH_THRESHOLD = 1.09  # Play "bad behavior" threshold, user-perceived crash rate %
+QUIET_DAYS = 3  # an In Progress item with no Plane activity this long is flagged
+COMMENT_READS = 20  # Plane comment reads per build; Plane allows about 60 calls a minute for all our tools
+REQUEST_DAYS = 90  # feature requests stay listed as long as the weighting keeps them (docs/workflows/signals.md)
 
 _loader = importlib.machinery.SourceFileLoader("signals", str(ROOT / "tools/signals"))
 signals = importlib.util.module_from_spec(importlib.util.spec_from_loader("signals", _loader))
@@ -86,8 +90,13 @@ def agistry(command):
     return json.loads(run(str(signals.AGISTRY), command, env=env))
 
 
+@functools.cache
+def who():
+    return agistry("who")["agents"]
+
+
 def card_sessions():
-    agents = agistry("who")["agents"]
+    agents = who()
     tasks = {a["session_id"]: a["task"] or a["role"] or a["session_id"][:8] for a in agents}
     ours = sorted((a for a in agents if a["state"] == "active" and a["agent_kind"] != "human"
                    and a["cwd"].rstrip("/").endswith("pocketpal-dev-team")), key=lambda a: a["task"])
@@ -155,79 +164,309 @@ def card_prs():
 # ── Plane ───────────────────────────────────────────────────────
 
 PRIORITY_TONE = {"urgent": "bad", "high": "warn", "medium": "neutral", "low": "neutral", "none": "neutral"}
+PRIORITY_RANK = {p: i for i, p in enumerate(["urgent", "high", "medium", "low", "none"])}
+WAITING = re.compile(r"waiting-on:\s*(.+?)\s*·\s*check\s+(\d{4}-\d\d-\d\d(?:[ T]\d\d?:\d\d)?|\d\d?:\d\d)")
+COMMENT_CACHE = signals.STORE / "plane-comments.json"
+
+
+def plane_get(path):
+    out = run(str(ROOT / "tools/plane"), "get", path).strip()
+    data = json.JSONDecoder().raw_decode(out)[0] if out else None
+    if not isinstance(data, dict) or "results" not in data:
+        raise RuntimeError(f"Plane answered {str(data)[:120]}")
+    return data
+
+
+@functools.cache
+def plane_base():
+    config = Path(os.environ.get("PLANE_CONFIG") or Path.home() / ".config/plane/plane.config").read_text()
+    workspace = re.search(r"^PLANE_WORKSPACE=[\"']?([\w-]+)", config, re.M).group(1)
+    project = re.search(r'"POC\|[^|]*\|([0-9a-f-]{36})', config).group(1)
+    return f"/api/v1/workspaces/{workspace}/projects/{project}/work-items/"
+
+
+@functools.cache
+def plane_items():
+    """Every POC item with its live state, priority and last activity, from one paginated list call."""
+    items, cursor = {}, ""
+    fields = "id,sequence_id,name,state,priority,labels,assignees,last_activity_at,completed_at"
+    while True:
+        page = plane_get(f"{plane_base()}?per_page=100&expand=state,labels&fields={fields}"
+                         + (f"&cursor={cursor}" if cursor else ""))
+        for i in page["results"]:
+            ref = f"POC-{i['sequence_id']}"
+            items[ref] = {"ref": ref, "id": i["id"], "name": i["name"], "state": i["state"]["name"],
+                          "priority": i["priority"] or "none", "labels": {lab["name"] for lab in i["labels"]},
+                          "assigned": bool(i["assignees"]), "activity": i["last_activity_at"],
+                          "closed_at": i["completed_at"] or i["last_activity_at"]}  # Cancelled has no completed_at
+        if not page.get("next_page_results"):
+            return items
+        cursor = page["next_cursor"]
+
+
+def is_open(item):
+    return item["state"] not in signals.CLOSED_PLANE
+
+
+@functools.cache
+def plane_comments():
+    """Comments of every open item as (created_at, text), cached in the signals store by the item's last activity,
+    which a comment bumps. A build reads at most COMMENT_READS items, newest activity first; the rest keep their
+    cached comments until a later build. Returns the comments by ref and how many items are still behind."""
+    try:
+        cache = json.loads(COMMENT_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    live = [i for i in plane_items().values() if is_open(i)]
+    behind = sorted((i for i in live if cache.get(i["id"], {}).get("activity") != i["activity"]),
+                    key=lambda i: i["activity"], reverse=True)
+    read = 0
+    for i in behind[:COMMENT_READS]:
+        try:
+            page = plane_get(f"{plane_base()}{i['id']}/comments/?per_page=100")
+        except (subprocess.SubprocessError, RuntimeError, ValueError):
+            break  # rate limit or outage: the cache stands
+        cache[i["id"]] = {"activity": i["activity"], "comments": sorted(
+            [c["created_at"], c.get("comment_stripped") or ""] for c in page["results"])}
+        read += 1
+    cache = {i["id"]: cache[i["id"]] for i in live if i["id"] in cache}
+    tmp = COMMENT_CACHE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cache))
+    tmp.replace(COMMENT_CACHE)
+    return {i["ref"]: cache[i["id"]]["comments"] for i in live if i["id"] in cache}, len(behind) - read
+
+
+def check_time(when, posted):
+    """A waiting-on check time as written: a date, a date and time, or a time on the day it was posted (local)."""
+    if ":" in when and "-" not in when:
+        when = f"{signals.parse_time(posted).astimezone():%Y-%m-%d} {when}"
+    date, _, clock = when.replace("T", " ").partition(" ")
+    hour, _, minute = (clock or "0:00").partition(":")
+    return datetime.fromisoformat(f"{date}T{int(hour):02d}:{minute}").astimezone()
+
+
+def waiting_on(comments):
+    """The PM's newest [pm] comment holds an item's waiting-on (`waiting-on: <what> · check <time>`);
+    a newer [pm] comment replaces it."""
+    notes = [c for c in comments if c[1].lstrip().startswith("[pm]")]
+    if notes and (m := WAITING.search(notes[-1][1])):
+        try:
+            return m.group(1), check_time(m.group(2), notes[-1][0])
+        except ValueError:
+            return None
+    return None
+
+
+@functools.cache
+def lanes():
+    """Live lanes by POC ref: agistry sessions in this checkout named by the ref or by a task id the item's
+    milestones carry, and the PM's lane panes (tmux `pocketpal-lane-poc<N>`)."""
+    comments, _ = plane_comments()
+    by_task = {}
+    for ref, notes in comments.items():
+        for _, text in notes:
+            for task in re.findall(r"\bTASK-\d{8}-\d{4}\b", text):
+                by_task[task] = ref
+    found = {}
+    try:
+        agents = who()
+    except (subprocess.SubprocessError, OSError, ValueError):
+        agents = []  # the In flight card reports the failure
+    for a in agents:
+        if a["state"] == "active" and a["agent_kind"] != "human" and (a["cwd"] or "").rstrip("/").endswith("pocketpal-dev-team"):
+            task = a["task"] or ""
+            ref = task if re.fullmatch(r"POC-\d+", task) else by_task.get(task)
+            if ref:
+                found[ref] = task
+    try:
+        panes = subprocess.run(["tmux", "ls", "-F", "#S"], capture_output=True, text=True, timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        panes = []
+    for pane in panes:
+        if m := re.fullmatch(r"pocketpal-lane-poc(\d+)[a-z]?", pane):
+            found.setdefault(f"POC-{m.group(1)}", pane)
+    return found
+
+
+def owner(item):
+    """Who is on an open item: its live lane, the PM's waiting-on, or a Plane assignee."""
+    comments, _ = plane_comments()
+    parts = []
+    if lane := lanes().get(item["ref"]):
+        parts.append(badge(f"lane {lane}", "ok"))
+    if wait := waiting_on(comments.get(item["ref"], [])):
+        what, due = wait
+        late = due < signals.now()
+        when = f"{due:%a %d %b}" + (f" {due:%H:%M}" if due.hour or due.minute else "")
+        parts.append(f"<span class='{'bad-text' if late else 'dim'}' title='{e(what)}'>"
+                     f"waiting · check {e(when)}{' (passed)' if late else ''}</span>")
+    if item["assigned"] and not parts:
+        parts.append(badge("assigned"))
+    if parts:
+        return " ".join(parts)
+    started = item["state"] in ("In Progress", "In Review")
+    return f"<span class='{'warn-text' if started else 'dim'}'>no lane</span>"
+
+
+def plane_attention(con):
+    """What needs someone now: an open urgent item, or a high one from a user report, that nobody is on;
+    a waiting-on past its check; an In Progress item quiet for QUIET_DAYS. Closed items never show."""
+    items = {ref: i for ref, i in plane_items().items() if is_open(i)}
+    comments, _ = plane_comments()
+    reported = {r["plane"] for r in con.execute("SELECT plane FROM triage WHERE plane LIKE 'POC-%'")}
+    reported |= {ref for ref, i in items.items() if "signals" in i["labels"]}
+    now = signals.now()
+    for ref, i in sorted(items.items()):
+        if (wait := waiting_on(comments.get(ref, []))) and wait[1] < now:
+            attention.append(("warn", f"{linkify(e(ref))} check passed {ago(wait[1])}: waiting on {e(wait[0][:160])}"))
+    unowned = [i for i in items.values() if not lanes().get(i["ref"]) and not i["assigned"]
+               and not waiting_on(comments.get(i["ref"], []))
+               and (i["priority"] == "urgent" or (i["priority"] == "high" and i["ref"] in reported))]
+    for priority, level, noun in (("urgent", "bad", "urgent item"), ("high", "warn", "high user report")):
+        refs = [i["ref"] for i in sorted(unowned, key=lambda i: -int(i["ref"][4:])) if i["priority"] == priority]
+        if refs:
+            attention.append((level, f"Open {noun}{'s' if len(refs) > 1 else ''} with no lane, assignee or "
+                                     f"waiting-on: {linkify(e(', '.join(refs)))}"))
+    quiet = sorted((i for i in items.values() if i["state"] == "In Progress"
+                    and now - signals.parse_time(i["activity"]) > timedelta(days=QUIET_DAYS)),
+                   key=lambda i: i["activity"])
+    if quiet:
+        listed = ", ".join(f"{i['ref']} ({ago(i['activity']).removesuffix(' ago')})" for i in quiet)
+        attention.append(("warn", f"{len(quiet)} In Progress with no Plane activity for {QUIET_DAYS}+ days: {linkify(e(listed))}"))
+    return ""
 
 
 def card_plane():
-    items = []
-    for line in run(str(ROOT / "tools/plane"), "issues", "POC").splitlines():
-        parts = line.split("\t")
-        if len(parts) == 5:
-            ref, state, priority, _, name = parts
-            items.append((ref, state.strip("[]"), priority.strip("()"), name))
+    items = plane_items()
     counts = {}
-    for _, state, _, _ in items:
-        counts[state] = counts.get(state, 0) + 1
+    for i in items.values():
+        counts[i["state"]] = counts.get(i["state"], 0) + 1
     order = ["In Review", "In Progress", "Todo", "Backlog"]
-    rank = {p: i for i, p in enumerate(["urgent", "high", "medium", "low", "none"])}
-    shown = sorted((i for i in items if i[1] in order[:2] or (i[1] in order[2:] and i[2] in ("urgent", "high"))),
-                   key=lambda i: (order.index(i[1]), rank.get(i[2], 9), -int(i[0].split("-")[1])))
-    idle = [ref for ref, state, priority, _ in items if priority == "urgent" and state in ("Backlog", "Todo")]
-    if idle:
-        attention.append(("warn", f"{len(idle)} urgent POC items not started: {linkify(e(', '.join(idle)))}"))
+    key = lambda i: (order.index(i["state"]), PRIORITY_RANK.get(i["priority"], 9), -int(i["ref"][4:]))
+    started = sorted((i for i in items.values() if i["state"] in order[:2]), key=key)
+    waiting = sorted((i for i in items.values() if i["state"] in order[2:] and i["priority"] in ("urgent", "high")), key=key)
+
     def table(subset):
         rows = "".join(
-            f"<tr><td class='num'>{linkify(e(ref))}</td><td>{badge(state, 'ok' if state == 'In Review' else 'neutral')}</td>"
-            f"<td>{badge(priority, PRIORITY_TONE.get(priority, 'neutral'))}</td><td>{e(name)}</td></tr>"
-            for ref, state, priority, name in subset)
-        return f"<table><thead><tr><th>Item</th><th>State</th><th>Priority</th><th>Title</th></tr></thead><tbody>{rows}</tbody></table>"
+            f"<tr><td class='num'>{linkify(e(i['ref']))}</td><td>{badge(i['state'], 'ok' if i['state'] == 'In Review' else 'neutral')}</td>"
+            f"<td>{badge(i['priority'], PRIORITY_TONE.get(i['priority'], 'neutral'))}</td><td>{e(i['name'])}</td>"
+            f"<td>{owner(i)}</td><td class='dim num'>{ago(i['activity'])}</td></tr>"
+            for i in subset)
+        return (f"<table><thead><tr><th>Item</th><th>State</th><th>Priority</th><th>Title</th><th>Who</th>"
+                f"<th>Activity</th></tr></thead><tbody>{rows}</tbody></table>")
 
-    started = [i for i in shown if i[1] in order[:2]]
-    waiting = [i for i in shown if i[1] in order[2:]]
+    _, behind = plane_comments()
     summary = " · ".join(f"{s} {counts.get(s, 0)}" for s in order)
+    if behind:
+        summary += f" · comments of {behind} items still loading"
     return card("Plane · POC", table(started) + (
         f"<details class='more'><summary>{len(waiting)} urgent and high in Todo or Backlog</summary>{table(waiting)}</details>"
-        if waiting else ""), note=summary)
+        if waiting else ""), wide=True, note=summary)
 
 
-# ── Bugs triaged from GitHub ────────────────────────────────────
+# ── User reports ────────────────────────────────────────────────
 
-SEVERITY_TONE = {"P0": "bad", "P1": "warn", "P2": "neutral", "P3": "neutral"}
 FIXABILITY_TONE = {"clear-fix": "ok", "needs-review": "warn", "lacking-context": "neutral", "n/a": "neutral"}
+BUG_KINDS = ("bug", "crash", "security")
+
+
+def source_link(r):
+    name = signals.ref(r["id"], r["title"]) if r["id"].startswith("gh#") else signals.source_name(r["id"])
+    return f"<a href='{e(r['url'])}'>{e(name)}</a>" if r["url"] else e(name)
+
+
+def report_facts(r, v):
+    facts = [("Report", f"{v['severity']} {v['kind']} · {v['summary']}"),
+             ("Why this severity", v["reason"]), ("Investigation", v.get("investigation")),
+             ("Suspect", v.get("suspect")), ("Known", v["known"]),
+             ("Duplicates", ", ".join(f"#{d}" for d in v["duplicate_of"])),
+             ("Missing from the reporter", ", ".join(v["needs_info"])),
+             ("Draft reply (not posted)", v["draft_comment"]),
+             ("Labels applied", ", ".join(json.loads(r["labels_applied"] or "[]")) or "none"),
+             ("Triage", f"{ago(r['triaged_at'])}, ${r['cost'] or 0:.2f}")]
+    head = f"<p class='source'>{source_link(r)} <span class='dim'>· reported {ago(r['created_at'])}</span></p>"
+    return head + "<dl>" + "".join(f"<dt>{e(k)}</dt><dd>{linkify(e(val))}</dd>" for k, val in facts if val) + "</dl>"
+
+
+def report_row(key, item, reports, closed):
+    """One row per Plane item, however many reports it carries; a bug with no item stands alone."""
+    first, (_, v) = reports[0], reports[-1]
+    priority = item["priority"] if item else signals.PLANE_PRIORITY[v["severity"]]
+    fixability = next((f for f in FIXABILITY_TONE if item and f in item["labels"]), v.get("fixability", "n/a"))
+    state = item["state"] if item else ("not on Plane" if key.startswith("POC-") else "no item")
+    tone = "ok" if state in ("In Review", "Done") else "warn" if state in ("no item", "not on Plane") else "neutral"
+    count = badge(f"{len(reports)} reports", "warn") if len(reports) > 1 else ""
+    comments = plane_comments()[0].get(key, []) if item and not closed else []
+    latest = (f"<p class='latest'><span class='dim'>Latest on Plane, {ago(comments[-1][0])}:</span> "
+              f"{linkify(e(comments[-1][1][:400]))}</p>") if comments else ""
+    who = f"<span class='who'>{owner(item)}</span>" if item and not closed else ""
+    return (f"<details class='row'><summary>"
+            f"<span class='num'>{linkify(e(key)) if key.startswith('POC-') else ''}</span>"
+            f"{badge(state, tone)}{badge(priority, PRIORITY_TONE.get(priority, 'neutral'))}"
+            f"{badge(fixability, FIXABILITY_TONE.get(fixability, 'neutral'))}"
+            f"<span class='area'>{e(v['area'])}</span><span class='grow'>{e(item['name'] if item else v['summary'])}</span>"
+            f"{count}<span class='dim'>{' '.join(source_link(r) for r, _ in reports)}</span>{who}"
+            f"<span class='dim num' title='first report'>{ago(first[0]['created_at'])}</span>"
+            f"</summary>{latest}{''.join(report_facts(r, v) for r, v in reports)}</details>")
 
 
 def card_triage(con):
-    since = (signals.now() - timedelta(days=30)).isoformat()
     rows = [(r, json.loads(r["verdict"])) for r in con.execute(
         "SELECT t.*, s.title, s.url, s.created_at, s.source FROM triage t JOIN signal s USING (id) "
-        "WHERE s.created_at >= ? ORDER BY s.created_at DESC", (since,))]
-    rows.sort(key=lambda rv: rv[1]["severity"])
-    out = []
+        "ORDER BY s.created_at")]
+    try:
+        items = plane_items()
+    except Exception as err:  # the reports still show, without their state
+        attention.append(("warn", f"Plane unreachable, report states unknown ({e(type(err).__name__)})"))
+        items = {}
+    groups = {}
     for r, v in rows:
-        name = signals.ref(r["id"], r["title"])
-        link = f"<a href='{e(r['url'])}'>{e(name)}</a>" if r["url"] else badge(r["source"])
-        facts = [("Why this severity", v["reason"]), ("Investigation", v.get("investigation")),
-                 ("Suspect", v.get("suspect")), ("Known", v["known"]),
-                 ("Duplicates", ", ".join(f"#{d}" for d in v["duplicate_of"])),
-                 ("Missing from the reporter", ", ".join(v["needs_info"])),
-                 ("Draft reply (not posted)", v["draft_comment"]),
-                 ("Labels applied", ", ".join(json.loads(r["labels_applied"] or "[]")) or "none"),
-                 ("Triage", f"{ago(r['triaged_at'])}, ${r['cost'] or 0:.2f}")]
-        context = "".join(f"<dt>{e(k)}</dt><dd>{linkify(e(val))}</dd>" for k, val in facts if val)
-        plane = linkify(e(r["plane"])) if r["plane"] else '<span class="dim">no item</span>'
-        out.append(
-            f"<details class='row'><summary>"
-            f"<span class='num'>{link}</span>"
-            f"{badge(v['severity'], SEVERITY_TONE[v['severity']])}{badge(v['kind'])}"
-            f"{badge(v.get('fixability', 'n/a'), FIXABILITY_TONE.get(v.get('fixability'), 'neutral'))}"
-            f"<span class='area'>{e(v['area'])}</span><span class='grow'>{e(v['summary'])}</span>"
-            f"<span>{plane}</span><span class='dim num'>{ago(r['created_at'])}</span>"
-            f"</summary><dl>{context}</dl></details>")
-        if v["severity"] in ("P0", "P1") and v.get("fixability") == "clear-fix":
-            attention.append(("ok", f"{e(name)} is {v['severity']} and clear-fix: ready to dispatch"))
-    body = "".join(out) or '<p class="empty">Nothing triaged in the last 30 days.</p>'
+        if r["plane"] or v["kind"] in BUG_KINDS:
+            groups.setdefault(r["plane"] or r["id"], []).append((r, v))
+    cutoff = signals.now() - timedelta(days=30)
+    current, closed = [], []
+    for key, reports in groups.items():
+        item = items.get(key)
+        if item and not is_open(item):
+            if signals.parse_time(item["closed_at"]) >= cutoff:
+                closed.append((item["closed_at"], report_row(key, item, reports, True)))
+            continue
+        priority = item["priority"] if item else signals.PLANE_PRIORITY[reports[-1][1]["severity"]]
+        current.append(((PRIORITY_RANK.get(priority, 9), reports[0][0]["created_at"]),
+                        report_row(key, item, reports, False)))
+    body = "".join(row for _, row in sorted(current)) or '<p class="empty">No open user report.</p>'
+    if closed:
+        body += (f"<details class='more closed'><summary>{len(closed)} closed in the last 30 days</summary>"
+                 f"{''.join(row for _, row in sorted(closed, reverse=True))}</details>")
     total = con.execute("SELECT count(*) n, sum(cost) c FROM triage").fetchone()
-    return card("User reports, triaged on arrival", body, wide=True,
-                note=f"last 30 days · {total['n']} triaged in all, ${total['c'] or 0:.2f} · click a row for the reasoning")
+    return card("User reports", body, wide=True,
+                note=f"{len(current)} open · state live from Plane · by priority, then oldest first · "
+                     f"{total['n']} triaged in all, ${total['c'] or 0:.2f} · click a row for the reasoning")
+
+
+def card_requests(con):
+    since = (signals.now() - timedelta(days=REQUEST_DAYS)).isoformat()
+    themes = {}
+    for r in con.execute("SELECT t.*, s.title, s.url, s.created_at FROM triage t JOIN signal s USING (id) "
+                         "WHERE s.created_at >= ? AND coalesce(t.plane, '') = '' ORDER BY s.created_at DESC", (since,)):
+        v = json.loads(r["verdict"])
+        if v["kind"] not in BUG_KINDS:
+            themes.setdefault(v["category"], []).append((r, v))
+    out = []
+    newest_first = sorted(themes.items(), key=lambda t: t[1][0][0]["created_at"], reverse=True)
+    for theme, reports in sorted(newest_first, key=lambda t: -len(t[1])):
+        sources = sorted({signals.source_name(r["id"]) if not r["id"].startswith("gh#") else "GitHub" for r, _ in reports})
+        examples = "".join(
+            f"<li><span class='dim'>{e(r['created_at'][:10])}</span> {source_link(r)} "
+            f"{badge(v['kind']) if v['kind'] != 'feature' else ''}{e(v['summary'])}</li>" for r, v in reports)
+        out.append(f"<details class='row'><summary><span class='grow'>{e(theme.replace('_', ' '))}</span>"
+                   f"{badge(len(reports), 'warn' if len(reports) > 1 else 'neutral')}"
+                   f"<span class='dim'>{e(', '.join(sources))}</span>"
+                   f"<span class='dim num'>{ago(reports[0][0]['created_at'])}</span></summary>"
+                   f"<ul class='examples'>{examples}</ul></details>")
+    count = sum(len(r) for r in themes.values())
+    return card("Requests", "".join(out) or '<p class="empty">No request in the window.</p>',
+                note=f"{count} in {REQUEST_DAYS} days with no Plane item · by theme, repeats first")
 
 
 def card_mail(con):
@@ -409,6 +648,9 @@ blockquote{margin:4px 0 0;padding-left:10px;border-left:3px solid var(--line);co
 .headline{font-size:15px;margin:0 0 8px}
 .prose{font-size:13px}.prose p{margin:6px 0}.prose ol,.prose ul{padding-left:20px}
 details.more>summary{color:var(--accent);font-size:13px}
+details.closed>summary{margin-top:8px}details.closed .row{opacity:.6}
+.who{font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source{margin:6px 0 0;font-size:13px}.latest{margin:6px 0;padding:8px 12px;border-left:3px solid var(--accent);font-size:13px}
 .empty{color:var(--dim)}.error{color:var(--bad)}
 footer{padding:0 24px 24px;color:var(--dim);font-size:12px}
 @media (max-width:600px){header,.chips,footer{padding-left:16px;padding-right:16px}.attention{margin:0 16px 16px}
@@ -419,14 +661,16 @@ main{padding:0 16px 24px;grid-template-columns:1fr}}
 def build():
     con = signals.db()
     chips = guarded("Freshness", lambda: freshness(con))
+    guarded("Plane attention", lambda: plane_attention(con))
     cards = [
-        guarded("User reports, triaged on arrival", lambda: card_triage(con), wide=True),
-        guarded("Release health", card_release, wide=True),
-        guarded("Email, routed", lambda: card_mail(con)),
+        guarded("User reports", lambda: card_triage(con), wide=True),
+        guarded("Plane · POC", card_plane, wide=True),
         guarded("In flight", card_sessions),
         guarded("Open pull requests", card_prs),
+        guarded("Requests", lambda: card_requests(con)),
+        guarded("Release health", card_release, wide=True),
+        guarded("Email, routed", lambda: card_mail(con)),
         guarded("Weekly judgment", card_judgment),
-        guarded("Plane · POC", card_plane),
         guarded("What users raise", lambda: card_needs(con), wide=True),
     ]
     order = {"bad": 0, "warn": 1, "ok": 2}
