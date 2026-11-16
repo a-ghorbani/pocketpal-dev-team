@@ -6,6 +6,7 @@ sliding window. Local only.
   tools/signals tick                       pull every source, filter leads, triage what is new, label issues, sync Plane (cron)
   tools/signals pull github|mail|testflight|advisory|leads  refresh one source
   tools/signals comments [--dry-run] [--since 3d]  new comments on tracked issues to Plane and the PM (in tick)
+  tools/signals replay POC-N [--since 2d]   dry run: which user reports on an item would reach the PM as replies it waits on
   tools/signals triage [--apply] [--number N] [--limit N]
   tools/signals digest [--days 7] [--notify]   data plus an LLM judgment of what matters
 """
@@ -104,6 +105,7 @@ GISTS = {
         "properties": {"id": {"type": "string"}, "gist": {"type": "string"}},
     }}},
 }
+WAITING = re.compile(r"waiting-on:\s*(.+?)\s*·\s*check\s+(\d{4}-\d\d-\d\d(?:[ T]\d\d?:\d\d)?|\d\d?:\d\d)")
 PLANE_PRIORITY = {"P0": "urgent", "P1": "high", "P2": "medium", "P3": "low"}
 VERDICT = {
     "type": "object",
@@ -509,6 +511,43 @@ def tell_pm(con, item, verdict, name):
     set_state(con, f"pm:{item}", verdict["severity"])
 
 
+def is_note(text, tag):
+    return text.lstrip().startswith(f"[{tag}]")
+
+
+def pm_waiting(comments):
+    """The PM's open waiting-on among an item's (created_at, text) comments: its newest [pm] comment holding one, as
+    (created_at, what). A [pm] note without one (a merge, a re-rank) leaves it standing; a newer one replaces it."""
+    for at, text in reversed(comments):
+        if is_note(text, "pm") and (m := WAITING.search(text)):
+            return at, m.group(1)
+    return None
+
+
+def item_comments(item):
+    """An item's comments as (created_at, text), oldest first: one Plane read."""
+    parts = re.split(r"^─+ (\S+) ─+$", plane("comments", item), flags=re.M)
+    return [(parts[i], parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
+
+
+def waiting_note(item, landed, wait):
+    return (f"[signals] {item}: {textwrap.shorten(landed, 300, placeholder='…')} — you were waiting on this "
+            f"(waiting-on: {wait[1]})")
+
+
+def tell_waiting(item, landed):
+    """A user report or reply that lands on an item the PM is waiting on reaches the PM whatever its severity, once
+    per landing. The P0/P1 rule (tell_pm) runs as well."""
+    time.sleep(1.5)
+    try:
+        wait = pm_waiting(item_comments(item))
+    except subprocess.CalledProcessError as e:
+        print(f"waiting-on of {item}: {e}", file=sys.stderr)
+        return
+    if wait:
+        notify(waiting_note(item, landed, wait), PM)
+
+
 def cmd_triage(args, con=None):
     con = con or db()
     apply = "--apply" in args
@@ -530,7 +569,7 @@ def cmd_triage(args, con=None):
             print(e, file=sys.stderr)
             continue
         applied = apply_labels(number, verdict["labels"]) if apply and number else []
-        plane = sync_plane(con, sid, verdict) if apply else ""
+        plane, landed = sync_plane(con, sid, verdict) if apply else ("", "")
         con.execute("INSERT OR REPLACE INTO triage (id, triaged_at, verdict, labels_applied, cost, plane) "
                     "VALUES (?,?,?,?,?,?)",
                     (sid, now().isoformat(), json.dumps(verdict), json.dumps(applied), cost, plane))
@@ -542,6 +581,8 @@ def cmd_triage(args, con=None):
             con.execute("UPDATE triage SET notified=1 WHERE id=?", (sid,))
         if plane and not only:
             tell_pm(con, plane, verdict, name)
+        if landed and not only:
+            tell_waiting(plane, landed)
         con.commit()
         print(f"{name} {verdict['severity']} {verdict['kind']} {verdict['fixability']} [{verdict['area']}] "
               f"labels={applied or verdict['labels']} dup={verdict['duplicate_of']} plane={plane or '-'} "
@@ -554,12 +595,15 @@ def plane(*args):
 
 def sync_plane(con, sid, verdict):
     """One Plane item per triaged bug: comment on the item that already tracks it, else create one.
-    An email is named by the verdict's summary, never by its sender or subject."""
+    An email is named by the verdict's summary, never by its sender or subject. Returns the item and, when the
+    report landed on an existing item, one line on what landed."""
     row = con.execute("SELECT plane FROM triage WHERE id=?", (sid,)).fetchone()
     if row and row["plane"]:
-        return row["plane"]
-    if verdict["kind"] not in ("bug", "crash", "security"):
-        return ""
+        return row["plane"], ""
+    earlier = con.execute("SELECT plane FROM mail WHERE 'mail:' || thread = ?", (sid,)).fetchone()
+    thread_item = earlier["plane"] if earlier and earlier["plane"] else ""
+    if verdict["kind"] not in ("bug", "crash", "security") and not thread_item:  # a tracked thread's update always lands
+        return "", ""
     number = sid[3:] if sid.startswith("gh#") else None
     origin = "" if number else source_name(sid)
     source = f"GitHub #{number}" if number else "User email" if origin == "email" else origin[0].upper() + origin[1:]
@@ -575,10 +619,10 @@ def sync_plane(con, sid, verdict):
     if sid.startswith(("feedback:", "review:")):
         row = con.execute("SELECT title, version FROM signal WHERE id=?", (sid,)).fetchone()
         details += f"\n- {row['title']}, app version {row['version'] or 'not given'}"
-    earlier = con.execute("SELECT plane FROM mail WHERE 'mail:' || thread = ?", (sid,)).fetchone()
-    if tracked := re.fullmatch(r"POC-\d+", verdict["plane_item"].strip() or (earlier["plane"] if earlier else "")):
-        plane("comment", "POC", tracked.group(0), f"[signals] {details}")
-        return tracked.group(0)
+    named = verdict["plane_item"].strip()
+    if tracked := named if re.fullmatch(r"POC-\d+", named) else thread_item:
+        plane("comment", "POC", tracked, f"[signals] {details}")
+        return tracked, f"new {source} report: {verdict['summary']}"
     if number:
         title = re.sub(r"^\[(Bug|Feat|Feature)\]:\s*", "", con.execute(
             "SELECT title FROM signal WHERE id=?", (sid,)).fetchone()["title"]) + f" (#{number})"
@@ -589,7 +633,7 @@ def sync_plane(con, sid, verdict):
     item = f"POC-{created['sequence_id']}"
     labels = ["Bug", "signals"] + ([verdict["fixability"]] if verdict["fixability"] != "n/a" else [])
     plane("set", item, f"labels={','.join(labels)}")
-    return item
+    return item, ""
 
 
 def apply_labels(number, proposed):
@@ -746,10 +790,17 @@ def pull_comments(con, dry=False, since=None):
         where = (f"{item} ({state}{', REOPEN CANDIDATE' if reopen else ''})" if item
                  else "no Plane item; our last comment asked for details")
         gist = " / ".join(dict.fromkeys(gists[c["databaseId"]] for c in new))
+        wait = None
+        if item:
+            time.sleep(1.5)
+            try:
+                wait = pm_waiting(item_comments(item))
+            except subprocess.CalledProcessError as e:
+                print(f"waiting-on of {item}: {e}", file=sys.stderr)
         note = (f"[signals] GitHub #{n} ({issue['state'].lower()}) has {len(new)} new "
                 f"comment{'s' if len(new) > 1 else ''} from {', '.join(dict.fromkeys(whos))} → {where}"
                 f"{'; we had asked for details' if asked and item else ''}: {textwrap.shorten(gist, 240, placeholder='…')} "
-                f"{new[-1]['url']}")
+                f"{new[-1]['url']}{f' — you were waiting on this (waiting-on: {wait[1]})' if wait else ''}")
         if dry:
             print(f"would tell {PM}: {note}")
         else:
@@ -769,6 +820,22 @@ def cmd_comments(args):
         v = args[args.index("--since") + 1]
         since = now() - timedelta(days=float(v[:-1])) if v.endswith("d") else parse_time(v)
     pull_comments(db(), dry="--dry-run" in args, since=since)
+
+
+def cmd_replay(args):
+    """tools/signals replay POC-N [--since 2d]: each user report on the item, and whether the PM would hear of it as
+    a reply to its open waiting-on as of that moment. Reads Plane once, writes nothing."""
+    item = args[0]
+    since = now() - timedelta(days=float(args[args.index("--since") + 1].rstrip("d"))) if "--since" in args else None
+    comments = item_comments(item)
+    for n, (at, text) in enumerate(comments):
+        if not is_note(text, "signals") or (since and parse_time(at) < since):
+            continue
+        landed = text.lstrip()[len("[signals]"):].strip().splitlines()[0]
+        if wait := pm_waiting(comments[:n]):
+            print(f"{at[:16]} would tell {PM}: {waiting_note(item, landed, wait)}")
+        else:
+            print(f"{at[:16]} no open waiting-on: {item} report lands on the board only")
 
 
 def cmd_tick(_):
@@ -946,7 +1013,8 @@ def run_judge(data):
 
 
 def main():
-    commands = {"tick": cmd_tick, "pull": cmd_pull, "comments": cmd_comments, "triage": cmd_triage, "digest": cmd_digest}
+    commands = {"tick": cmd_tick, "pull": cmd_pull, "comments": cmd_comments, "triage": cmd_triage, "digest": cmd_digest,
+                "replay": cmd_replay}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](sys.argv[2:])

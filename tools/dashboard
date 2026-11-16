@@ -165,7 +165,6 @@ def card_prs():
 
 PRIORITY_TONE = {"urgent": "bad", "high": "warn", "medium": "neutral", "low": "neutral", "none": "neutral"}
 PRIORITY_RANK = {p: i for i, p in enumerate(["urgent", "high", "medium", "low", "none"])}
-WAITING = re.compile(r"waiting-on:\s*(.+?)\s*·\s*check\s+(\d{4}-\d\d-\d\d(?:[ T]\d\d?:\d\d)?|\d\d?:\d\d)")
 COMMENT_CACHE = signals.STORE / "plane-comments.json"
 
 
@@ -248,13 +247,27 @@ def check_time(when, posted):
 def waiting_on(comments):
     """The PM's newest [pm] comment holds an item's waiting-on (`waiting-on: <what> · check <time>`);
     a newer [pm] comment replaces it."""
-    notes = [c for c in comments if c[1].lstrip().startswith("[pm]")]
-    if notes and (m := WAITING.search(notes[-1][1])):
+    notes = [c for c in comments if signals.is_note(c[1], "pm")]
+    if notes and (m := signals.WAITING.search(notes[-1][1])):
         try:
             return m.group(1), check_time(m.group(2), notes[-1][0])
         except ValueError:
             return None
     return None
+
+
+def stale_waiting(comments):
+    """A user report ([signals]) landed after the PM's open waiting-on and no [pm] comment followed it:
+    (what was waited on, when the newest report landed)."""
+    if not (wait := signals.pm_waiting(comments)):
+        return None
+    last = ""
+    for at, text in comments:
+        if at > wait[0] and signals.is_note(text, "signals"):
+            last = at
+        elif last and signals.is_note(text, "pm"):
+            last = ""
+    return (wait[1], last) if last else None
 
 
 @functools.cache
@@ -310,14 +323,18 @@ def owner(item):
 
 def plane_attention(con):
     """What needs someone now: an open urgent item, or a high one from a user report, that nobody is on;
-    a waiting-on past its check; an In Progress item quiet for QUIET_DAYS. Closed items never show."""
+    a user report newer than the PM's waiting-on; a waiting-on past its check; an In Progress item quiet for
+    QUIET_DAYS. Closed items never show."""
     items = {ref: i for ref, i in plane_items().items() if is_open(i)}
     comments, _ = plane_comments()
     reported = {r["plane"] for r in con.execute("SELECT plane FROM triage WHERE plane LIKE 'POC-%'")}
     reported |= {ref for ref, i in items.items() if "signals" in i["labels"]}
     now = signals.now()
     for ref, i in sorted(items.items()):
-        if (wait := waiting_on(comments.get(ref, []))) and wait[1] < now:
+        if stale := stale_waiting(comments.get(ref, [])):
+            attention.append(("warn", f"{linkify(e(ref))} reply arrived {ago(stale[1])}, waiting-on is stale: "
+                                      f"waiting on {e(stale[0][:160])}"))
+        elif (wait := waiting_on(comments.get(ref, []))) and wait[1] < now:
             attention.append(("warn", f"{linkify(e(ref))} check passed {ago(wait[1])}: waiting on {e(wait[0][:160])}"))
     unowned = [i for i in items.values() if not lanes().get(i["ref"]) and not i["assigned"]
                and not waiting_on(comments.get(i["ref"], []))
