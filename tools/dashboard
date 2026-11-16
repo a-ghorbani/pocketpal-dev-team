@@ -245,12 +245,10 @@ def check_time(when, posted):
 
 
 def waiting_on(comments):
-    """The PM's newest [pm] comment holds an item's waiting-on (`waiting-on: <what> · check <time>`);
-    a newer [pm] comment replaces it."""
-    notes = [c for c in comments if signals.is_note(c[1], "pm")]
-    if notes and (m := signals.WAITING.search(notes[-1][1])):
+    """An item's open waiting-on (`waiting-on: <what> · check <time>`, signals.pm_waiting) as (what, check time)."""
+    if wait := signals.pm_waiting(comments):
         try:
-            return m.group(1), check_time(m.group(2), notes[-1][0])
+            return wait[1], check_time(wait[2], wait[0])
         except ValueError:
             return None
     return None

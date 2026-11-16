@@ -105,6 +105,7 @@ GISTS = {
         "properties": {"id": {"type": "string"}, "gist": {"type": "string"}},
     }}},
 }
+WAITING_NONE = re.compile(r"waiting-on:\s*none\b", re.I)
 WAITING = re.compile(r"waiting-on:\s*(.+?)\s*·\s*check\s+(\d{4}-\d\d-\d\d(?:[ T]\d\d?:\d\d)?|\d\d?:\d\d)")
 PLANE_PRIORITY = {"P0": "urgent", "P1": "high", "P2": "medium", "P3": "low"}
 VERDICT = {
@@ -517,10 +518,15 @@ def is_note(text, tag):
 
 def pm_waiting(comments):
     """The PM's open waiting-on among an item's (created_at, text) comments: its newest [pm] comment holding one, as
-    (created_at, what). A [pm] note without one (a merge, a re-rank) leaves it standing; a newer one replaces it."""
+    (created_at, what, check as written). A [pm] note without one (a merge, a re-rank) leaves it standing; a newer
+    one replaces it, and `[pm] waiting-on: none` ends it (as does closing the item)."""
     for at, text in reversed(comments):
-        if is_note(text, "pm") and (m := WAITING.search(text)):
-            return at, m.group(1)
+        if not is_note(text, "pm"):
+            continue
+        if m := WAITING.search(text):
+            return at, m.group(1), m.group(2)
+        if WAITING_NONE.search(text):
+            return None
     return None
 
 
