@@ -13,7 +13,7 @@ How a story's `evidence.md` and `decisions.md` are planned, filled, and read. Pi
 | The change touches | It always needs |
 | --- | --- |
 | a surface an existing e2e spec drives (grep `e2e/specs` for the changed screens, stores, services) | those specs, on the PR's CI APK (`/run-pr-e2e`) |
-| a llama.rn bump, backend selection, inference code | `bench` smoke and focused, compared with the baseline and the previous llama.rn PR; `memory-profile`; a device run with a stateful (hybrid / recurrent) and a multimodal model as well as a transformer |
+| a llama.rn bump, backend selection, inference code | `bench` smoke and focused, compared with the baseline and the previous llama.rn PR; `memory-profile`; a device run with a stateful (hybrid / recurrent) and a multimodal model as well as a transformer; the results posted on the PR as a table per platform (pp/tg per backend × model·quant vs `main`), plus memory and app size |
 | model loading | `bench` smoke and `memory-profile` |
 | native dependencies, Gradle, Podfile, podspecs, ProGuard / dependency trims | iOS and Android release builds; `bench` smoke; a real-store `.e2e` smoke build plus a negative control |
 | purchases, store, entitlements, Plus | the `iap-purchase`, `iap-restore`, and `iap-recovery` specs and a real store sandbox run, not only FakeStore |
