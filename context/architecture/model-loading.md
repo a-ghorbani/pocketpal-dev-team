@@ -17,7 +17,7 @@ This doc covers how the preset model list comes from device rules, how capabilit
 | `src/utils/ggufHeader.ts` | in-repo range-fetching GGUF header reader for the pre-download MTP probe |
 | `src/utils/modelCaps.ts` | `resolveModelCaps`, the single capability read-point |
 | `src/store/generationLease.ts` | `GenerationSlot` (FIFO lease slot) and the `GenerationLease` type; `ModelStore` composes it (`acquireGeneration`, `tryAcquireGeneration`, `abortActiveGeneration`, `isGenerationBusy`) |
-| `patches/llama.rn+0.13.0-rc.11.patch` (pending #1084) | native context ownership and the llama abort callback; the Android Hexagon SoC-name gate accepts one trailing letter (pending TASK-20261117-0349); build and payload contract in `release.md` |
+| `patches/llama.rn+0.13.0-rc.11.patch` (pending #1084) | native context ownership and the llama abort callback; the Android Hexagon SoC-name gate accepts one trailing letter (pending #1090); build and payload contract in `release.md` |
 | `src/utils/deviceSelection.ts` | `resolveDeviceSelection`, `getDeviceOptions`, the canonical Hexagon pick |
 | `src/utils/index.ts` | `hfAsModel` (HF file to `Model`) |
 | `src/utils/pathGuard.ts` | (#1012) `isModelFilePath`, the model sink guard; `isSafePathSegment` (`pals-and-talents.md`) |
