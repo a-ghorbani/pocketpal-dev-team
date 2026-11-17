@@ -43,7 +43,7 @@ idle ─tap mic→ requesting_perm ─granted→ recording ─stop / 3 min cap�
                requesting_perm ─memory wont_fit→ error(insufficient_memory)
                requesting_perm ─denied / blocked→ error         requesting_perm ─AudioRecord.init throws→ error(transcribe_failed)
                transcribing ─no text, no failed segment, ≥ 1 s of audio→ error(no_speech)   (pending #1094)
-               transcribing ─no text, no failed segment, < 1 s of audio→ idle (silently)
+               transcribing ─no text, no failed segment, < 1 s of audio→ idle (silently)   (pending #1094)
                recording ─cancel→ idle (buffer discarded)
                recording ─app backgrounded→ transcribing (as stop)
                transcribing ─cancel→ idle (whisper stopped, result dropped)
@@ -147,7 +147,7 @@ Before the permission prompt, `asrStore.captureMemoryFit()` sizes the need: `mod
 
 ## Verification
 
-- Unit tests on the branch: `src/store/__tests__/ASRStore.test.ts`, `src/hooks/__tests__/useVoiceCapture.test.ts`, `src/services/asr/__tests__/whisperFits.test.ts` and `deviceMemory.test.ts`, `src/utils/__tests__/memoryDisplay.test.ts`, `src/components/VoiceRecordingBar/__tests__/`, `src/services/asr/__tests__/energyVad.test.ts`, `src/services/asr/__tests__/speechDetector.test.ts` (pending #1094), `src/services/asr/__tests__/speechSegmenter.test.ts` (recorded-room scenarios on the S23 fixtures in `jest/fixtures/asr/`), `src/services/asr/engines/whisper/__tests__/whisperAsrEngine.test.ts`, `src/components/MicButton/__tests__/`, `src/components/MicSetupSheet/__tests__/`, `src/utils/__tests__/asrTierLabel.test.ts`, `src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx` (voice input), `src/components/ChatView/__tests__/ChatView.voiceInput.test.tsx`, `src/utils/__tests__/asrMicPermission.test.ts`. Mocks: `__mocks__/stores/asrStore.ts` and `__mocks__/external/whisper.rn.ts`.
+- Unit tests on the branch: `src/store/__tests__/ASRStore.test.ts`, `src/hooks/__tests__/useVoiceCapture.test.ts`, `src/services/asr/__tests__/whisperFits.test.ts` and `deviceMemory.test.ts`, `src/utils/__tests__/memoryDisplay.test.ts`, `src/components/VoiceRecordingBar/__tests__/`, `src/services/asr/__tests__/energyVad.test.ts`, `src/services/asr/__tests__/speechDetector.test.ts` (pending #1094), `src/services/asr/__tests__/speechSegmenter.test.ts` (recorded-room scenarios on the S23 fixtures in `jest/fixtures/asr/`; pending #1094), `src/services/asr/engines/whisper/__tests__/whisperAsrEngine.test.ts`, `src/components/MicButton/__tests__/`, `src/components/MicSetupSheet/__tests__/`, `src/utils/__tests__/asrTierLabel.test.ts`, `src/screens/SettingsScreen/__tests__/SettingsScreen.test.tsx` (voice input), `src/components/ChatView/__tests__/ChatView.voiceInput.test.tsx`, `src/utils/__tests__/asrMicPermission.test.ts`. Mocks: `__mocks__/stores/asrStore.ts` and `__mocks__/external/whisper.rn.ts`.
 - `NATIVE_CHANGES=YES`: run `pod install`, then build both iOS and Android.
 - By hand:
   - **Happy path.** In airplane mode, tap the mic, speak (the bars should move), and tap stop. The text should be appended and not sent.
