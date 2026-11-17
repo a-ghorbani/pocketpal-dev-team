@@ -48,7 +48,7 @@ starting | listening ─audio interruption began→ paused (mic off, shown muted
   * except the session a new chat's own spoken send creates (see Traps)
 ```
 
-`micMuted` and `presentation` are independent of `phase`. A turn: `whisperAsrEngine.transcribe` with no second level check (the endpointer decided; (pending TASK-20261117-0017)) (the tier `prepare` pinned, the user's `spokenLanguage` if set, else auto-detect each turn; voice never writes it, so a misheard first turn can't lock dictation's language), `port.send(text, onTurnCreated)` (= `handleSendPress(…, {spoken: true, onTurnCreated})`), `speechStarted` when `ttsStore.voiceSpeechStarted` is this turn's id, `done` after the send settles and `playbackState` is idle.
+`micMuted` and `presentation` are independent of `phase`. A turn: `whisperAsrEngine.transcribe` (no second level check, the endpointer decided, (pending TASK-20261117-0017); the tier `prepare` pinned, the user's `spokenLanguage` if set, else auto-detect each turn; voice never writes it, so a misheard first turn can't lock dictation's language), `port.send(text, onTurnCreated)` (= `handleSendPress(…, {spoken: true, onTurnCreated})`), `speechStarted` when `ttsStore.voiceSpeechStarted` is this turn's id, `done` after the send settles and `playbackState` is idle.
 
 ## Contracts and invariants
 
