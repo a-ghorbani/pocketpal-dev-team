@@ -1,6 +1,6 @@
 # Voice Input (ASR) Flow
 
-> **Status:** on `main` since #786 (whisper.rn 0.7.4). `whisperFits.ts` / `deviceMemory.ts`, the rule shared with voice mode, are on `main` since #1007. The rule warns above the budget and refuses only above total RAM (`asrMemoryStatus`; `whisperFits` removed), and dictation asks with Try anyway: on `main` since #1042. One in-use tier shared with voice mode, base by default, and the mic's in-place setup sheet: on `main` since #1017. One speech rule relative to the room for dictation, and the no-speech notice: (pending #1094).
+> **Status:** on `main` since #786 (whisper.rn 0.7.4). `whisperFits.ts` / `deviceMemory.ts`, the rule shared with voice mode, are on `main` since #1007. The rule warns above the budget and refuses only above total RAM (`asrMemoryStatus`; `whisperFits` removed), and dictation asks with Try anyway: on `main` since #1042. One in-use tier shared with voice mode, base by default, and the mic's in-place setup sheet: on `main` since #1017. One speech rule relative to the room for dictation: (pending #1094).
 
 ## Purpose
 
@@ -11,13 +11,13 @@ On-device tap-to-record speech-to-text for the chat composer: availability gate,
 | Path | Role |
 | --- | --- |
 | `src/store/ASRStore.ts` | `asrStore`: the gate (`asrAvailable`), `selectedTier` (the in-use tier, shared with voice mode) and its reconcile, `setupTier`, per-tier download state, `captureState` / `lastError` / `inputLevels`, AppState release; `captureMemoryFit()` → `{status, neededBytes}`, `acceptCaptureMemory(neededBytes)` and the in-memory `acceptedCaptureBytes` |
-| `src/services/asr/constants.ts` | `ASR_TIERS` (URL, filename, exact bytes), `ASR_MODEL_VERSION`, VAD floor and frame (voice mode), the speech rule's `ASR_SPEECH_FLOOR_DBFS` / `ASR_SPEECH_CEILING_DBFS` / `ASR_SPEECH_MARGIN_DB` / `ASR_NOISE_WINDOW_MS` / `ASR_NOISE_RANK` / `ASR_DIGITAL_SILENCE_DBFS` and `ASR_NO_SPEECH_NOTICE_MS` (pending #1094), `ASR_MAX_RECORD_MS`, `ASR_NO_AUDIO_MS`, `ASR_CHUNK_BYTES`, `ASR_LEVEL_HISTORY`, `ASR_DISK_HEADROOM_FACTOR`, `ASR_INSUFFICIENT_STORAGE` |
+| `src/services/asr/constants.ts` | `ASR_TIERS` (URL, filename, exact bytes), `ASR_MODEL_VERSION`, VAD floor and frame (voice mode), the speech rule's `ASR_SPEECH_FLOOR_DBFS` / `ASR_SPEECH_CEILING_DBFS` / `ASR_SPEECH_MARGIN_DB` / `ASR_NOISE_WINDOW_MS` / `ASR_NOISE_RANK` / `ASR_DIGITAL_SILENCE_DBFS` (pending #1094), `ASR_MAX_RECORD_MS`, `ASR_NO_AUDIO_MS`, `ASR_CHUNK_BYTES`, `ASR_LEVEL_HISTORY`, `ASR_DISK_HEADROOM_FACTOR`, `ASR_INSUFFICIENT_STORAGE` |
 | `src/services/asr/engines/whisper/index.ts` | `whisperAsrEngine`: per-tier `isInstalled` / `downloadModel` / `reclaimLegacySpace`, a deduplicated `initWhisper` context, `preload`, `transcribe` (with `language` and `prompt`; returns text and the decoded language), `cancelTranscription`, `release` (stops an in-flight decode and waits for it before freeing) |
 | `src/services/asr/whisperFits.ts`, `deviceMemory.ts` | pure `asrMemoryStatus(memory, neededBytes)` (an iOS ceiling of 0 fits, else `memoryFitStatus` from `utils/memoryDisplay.ts` with the budget as the fit line and `totalBytes` as the refuse line), `memoryBudget` (iOS: `ASR_IOS_CEILING_SHARE` of the ceiling) and `androidMemoryBudget`: the rule shared by dictation and voice mode (`voice-mode.md`); `readDeviceMemory(modelStore)`: Android total RAM (null when unreadable), iOS `availableMemoryCeiling` (free memory before any load) plus `totalBytes` (`Infinity` when unreadable) |
 | `src/services/asr/speechDetector.ts` | `SpeechDetector`, the dictation speech rule (voice mode keeps the fixed floor, `voice-mode.md`): per 50 ms frame of any chunk, speech when ≥ the room level (the `ASR_NOISE_RANK`-quietest full frame of the last `ASR_NOISE_WINDOW_MS`) + `ASR_SPEECH_MARGIN_DB`, that threshold held between `ASR_SPEECH_FLOOR_DBFS` (-55) and `ASR_SPEECH_CEILING_DBFS` (-40), the ceiling while no room level exists; frames below -90 dBFS are skipped; returns the speech bytes and `aboveCeiling` (pending #1094) |
 | `src/services/asr/speechSegmenter.ts` | `SpeechSegmenter`: cuts the live PCM stream at a pause (`ASR_SEGMENT_PAUSE_MS`) once a segment reaches `ASR_MIN_SEGMENT_MS`, or at `ASR_MAX_SEGMENT_MS`, trims silence before speech to `ASR_SEGMENT_LEAD_IN_MS`. (pending #1094): counts its own detector's speech; restarts that count after a short blip at a pause, keeping the audio (not when the held audio has a frame ≥ the ceiling, `heldLoud`); hands over only segments with ≥ `ASR_MIN_SPEECH_MS` of speech |
 | `src/services/asr/energyVad.ts` | `energyVad` (voiced-frame gate; voice mode's re-check and dictation's language save (pending #1094)), `inputLevel` (chunk loudness for the waveform), `int16PcmToFloat32` |
-| `src/hooks/useVoiceCapture.ts` | the capture lifecycle (`start` / `stop` / `cancel`): the memory alert, permission, `AudioRecord` PCM stream, levels, transcribe, release, the no-speech notice (pending #1094). Mounted once, in `ChatInput` |
+| `src/hooks/useVoiceCapture.ts` | the capture lifecycle (`start` / `stop` / `cancel`): the memory alert, permission, `AudioRecord` PCM stream, levels, transcribe, release. Mounted once, in `ChatInput` |
 | `src/utils/asrMicPermission.ts` | `ensureMicPermission` (returns granted, denied or blocked; Android blocked-without-dialog timeout), `openMicSettings` |
 | `src/components/MicButton/` | the composer mic, next to send; renders `null` when the gate is closed, opens `MicSetupSheet` when the in-use tier isn't ready, else `onStart`. `ChatInput` passes `micBeforeSend` (cancels send/stop's 16 px left margin) unless the video button follows; the send wrapper is `pointerEvents="box-none"` so that margin doesn't cover the mic. No mic for a video pal: ChatView withholds `appendTranscript`, because that composer shows `promptText`, which dictation doesn't write |
 | `src/components/MicSetupSheet/` | the mic's download-only setup: the `setupTier` row, Download / Downloading… / Retry, Cancel. Mounted by `MicButton` only while open (keeps the composer's render count), closes itself once a tier is ready |
@@ -42,8 +42,7 @@ idle ─tap mic→ requesting_perm ─granted→ recording ─stop / 3 min cap�
                requesting_perm ─memory tight, need not accepted→ idle, then the alert
                requesting_perm ─memory wont_fit→ error(insufficient_memory)
                requesting_perm ─denied / blocked→ error         requesting_perm ─AudioRecord.init throws→ error(transcribe_failed)
-               transcribing ─no text, no failed segment, ≥ 1 s of audio→ error(no_speech)   (pending #1094)
-               transcribing ─no text, no failed segment, < 1 s of audio→ idle (silently)   (pending #1094)
+               transcribing ─no text, no failed segment→ idle (silently, any length)
                recording ─cancel→ idle (buffer discarded)
                recording ─app backgrounded→ transcribing (as stop)
                transcribing ─cancel→ idle (whisper stopped, result dropped)
@@ -73,7 +72,7 @@ Before the permission prompt, `asrStore.captureMemoryFit()` sizes the need: `mod
 - **Steady sound below the ceiling is room** (pending #1094): a sound under -40 dBFS that never rises 10 dB above the room level is never speech.
 - **Never stricter than the old -40 dBFS floor** (pending #1094): a frame ≥ `ASR_SPEECH_CEILING_DBFS` is speech whatever the room, and the blip reset never clears the count of held audio with such a frame.
 - **A blip pause never discards audio** (pending #1094). Held audio leaves only at a cut or `flush()` with under `ASR_MIN_SPEECH_MS` counted, so a quiet word before a pause travels with the speech after it.
-- **"Nothing heard" is said, not inferred** (pending #1094). `no_speech` is written only by `finish`, with no text, no failed segment and ≥ `ASR_NO_SPEECH_NOTICE_MS` of received chunks (chunks × 50 ms: later on an Android phone whose buffer exceeds 1600 bytes, on the silent side); cancel and `mic_unavailable` never reach it. The bars move for quiet sound, so a silent close read as "broken". It covers both nothing passing the rule and a decode that came back as tags only.
+- **A dictation with no text closes silently.** With no text and no failed segment, `finish` returns to `idle` with no message, whatever the recording's length, whether nothing passed the rule or a decode came back as tags only. A "no speech" notice was tried and dropped (operator ruling): apps don't announce that nothing was caught.
 - **Non-speech tags are stripped.** whisper writes silence or noise as `[Music]`, `[BLANK_AUDIO]` or `(music)`, and whisper.rn exposes no suppression option, so `transcribe` removes bracketed tags; a transcript of only tags is empty.
 - **whisper gets signed 16-bit PCM.** `transcribeData` decodes its buffer as int16 (`decodePcm16` in whisper.rn's `RNWhisperJSI.cpp`), so the captured bytes go through unchanged.
 - **Transcripts are appended, never sent.** `appendTranscript` space-joins onto `inputText`; ChatView stays the only composer writer.
@@ -151,7 +150,7 @@ Before the permission prompt, `asrStore.captureMemoryFit()` sizes the need: `mod
 - `NATIVE_CHANGES=YES`: run `pod install`, then build both iOS and Android.
 - By hand:
   - **Happy path.** In airplane mode, tap the mic, speak (the bars should move), and tap stop. The text should be appended and not sent.
-  - **Silence.** Tap the mic, stay silent, tap stop. The bars stay flat and nothing decodes; after 1 s or more the snackbar says no speech was heard, under 1 s the composer returns with no message (pending #1094).
+  - **Silence.** Tap the mic, stay silent, tap stop. The bars stay flat and nothing decodes; the composer returns to normal with no message, whatever the recording's length.
   - **Quiet speech** (pending #1094). The speaker rig at the step where `main`'s bars move and nothing decodes: the branch appends the phrase.
   - **Noisy room** (pending #1094). A fan switched on while recording: at most one decode per switch-on, tags at most. A TV talking at a low level: its words may be appended (accepted, see Traps).
   - **Cancel.** Tap ✕ while recording, and again while transcribing. Nothing is appended either time.
