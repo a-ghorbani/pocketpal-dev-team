@@ -16,49 +16,49 @@ Out of scope: loading itself (`model-loading.md`), the Whisper and TTS engines (
 
 | Path | Role |
 | --- | --- |
-| `src/services/memory/check.ts` (planned) | `check(set) → {status, needBytes, capacityBytes, totalBytes, rows, killedBefore}`, the only fit decision, with no side effects. `confirm(set)` runs the probe for a `check` status and returns `fits` or `tight` with `reachedBytes` |
-| `src/services/memory/need.ts` (planned) | `need(set)`: one row per component, each with its `basis` (`engine` / `gguf` / `size`) |
-| `src/services/memory/ggufNeed.ts` (planned; replaces `utils/memoryEstimator.ts`) | per-architecture formula from GGUF metadata: weights, per-layer KV, recurrent state, compute, checkpoints, draft, MTP, projector |
-| `src/services/memory/capacity.ts` (planned; replaces the stored ceiling) | `capacity()`: the lowest recent pressure-stopped probe, else the platform prior, capped by kills |
-| `src/services/memory/residentSet.ts` (planned) | `residentNow()`: the loaded context (model, projector, draft, effective init params), the active TTS engine, the pinned Whisper tier; `withAdded(set, component)` |
-| `src/store/MemoryStore.ts` (planned) | probe log, outcome log (kills), marker, `ready` (hydrated and last session classified). Single writer of all of them |
-| `src/specs/NativeHardwareInfo.ts`, `HardwareInfoModule.{kt,mm}`, `hardware_info.cpp` | planned additions: `probeMemory(targetBytes)`, a durable marker store (`SharedPreferences.commit`, `NSUserDefaults`), Android exit reasons, iOS terminate flag |
-| `patches/llama.rn+*.patch` (planned) | load tripwire in llama.rn's JSI progress callback; `initLlama` params `tripwire_*` |
+| `src/services/memory/check.ts` (pending POC-274) | `check(set) → {status, needBytes, capacityBytes, totalBytes, rows, killedBefore}`, the only fit decision, with no side effects. `confirm(set)` runs the probe for a `check` status and returns `fits` or `tight` with `reachedBytes` |
+| `src/services/memory/need.ts` (pending POC-274) | `need(set)`: one row per component, each with its `basis` (`engine` / `gguf` / `size`) |
+| `src/services/memory/ggufNeed.ts` (pending POC-274; replaces `utils/memoryEstimator.ts`) | per-architecture formula from GGUF metadata: weights, per-layer KV, recurrent state, compute, checkpoints, draft, MTP, projector |
+| `src/services/memory/capacity.ts` (pending POC-274; replaces the stored ceiling) | `capacity()`: the lowest recent pressure-stopped probe, else the platform prior, capped by kills |
+| `src/services/memory/residentSet.ts` (pending POC-274) | `residentNow()`: the loaded context (model, projector, draft, effective init params), the active TTS engine, the pinned Whisper tier; `withAdded(set, component)` |
+| `src/store/MemoryStore.ts` (pending POC-274) | probe log, outcome log (kills), marker, `ready` (hydrated and last session classified). Single writer of all of them |
+| `src/specs/NativeHardwareInfo.ts`, `HardwareInfoModule.{kt,mm}`, `hardware_info.cpp` | additions (pending POC-274): `probeMemory(targetBytes)`, a durable marker store (`SharedPreferences.commit`, `NSUserDefaults`), Android exit reasons, iOS terminate flag |
+| `patches/llama.rn+*.patch` (pending POC-274) | load tripwire in llama.rn's JSI progress callback; `initLlama` params `tripwire_*` |
 | `ttsRuntime` (`src/services/tts/`) | `acquire` / `release` call `MemoryStore.setResident(residentNow())` with no check and no prompt, so the marker includes a voice engine loaded for auto-speak |
 | `src/utils/ggufHeader.ts` | bounded HTTP range reader, reused for an undownloaded model's metadata |
 | Callers | `ModelStore.checkMemoryAndConfirm` and `initContext`, `useMemoryCheck` (model card, HF file card), `MemoryRequirement`, `IncreaseContextSheet` and `ChatView`'s context CTA, `PalModelStep/modelOffer`, `ASRStore.captureMemoryFit`, `useVoiceMode.checkMemoryAndEnter` / `VoiceMemorySheet`, `__automation__/voiceAutomation`. TTS activation is not a caller: a resident engine is counted in every set |
 
 ## How it works
 
-**Resident set.** A caller asks about `withAdded(residentNow(), component)`: everything already in memory (the loaded context, a TTS engine kept for auto-speak, a pinned Whisper tier) plus what it is about to add.
+**Resident set** (pending POC-274). A caller asks about `withAdded(residentNow(), component)`: everything already in memory (the loaded context, a TTS engine kept for auto-speak, a pinned Whisper tier) plus what it is about to add.
 
-**Need.** `need(set)` sums rows in one unit: bytes the components add above what is resident before them. A chat row's basis, best first:
+**Need** (pending POC-274). `need(set)` sums rows in one unit: bytes the components add above what is resident before them. A chat row's basis, best first:
 1. `engine`: llama.rn's no-alloc dry run (`common_get_device_memory_data`).
 2. `gguf`: the formula over local metadata or the remote header.
 3. `size`: file size × the measured factor, when no header can be read.
 
 Whisper and TTS rows are their measured `runtimeBytes`. The need is the full need: every KV page counted as written, because a long chat writes them all.
 
-**Probe.** `probeMemory(target)` maps anonymous memory in 64 MB chunks and fills each with incompressible data, up to `target`. After each chunk it reads its own pressure signal and stops at the first one. Then it unmaps everything and returns `reachedBytes` and why it stopped (`target`, `pressure`, `map_failed`).
+**Probe** (pending POC-274). `probeMemory(target)` maps anonymous memory in 64 MB chunks and fills each with incompressible data, up to `target`. After each chunk it reads its own pressure signal and stops at the first one. Then it unmaps everything and returns `reachedBytes` and why it stopped (`target`, `pressure`, `map_failed`).
 - **Android signal:** the app's own `VmSwap` grew more than 150 MB since the probe started. Incompressible pages that go to zram are real pressure, which is what lmkd acts on.
 - **iOS signal:** `os_proc_available_memory()` under the floor, or own compressed memory growing (pending the device run).
 
 The memory is back within one 250 ms sample of the probe ending. The probe takes 2–6 s.
 
-**Capacity.** What this phone gave the app, in the need's unit:
+**Capacity** (pending POC-274). What this phone gave the app, in the need's unit:
 - the lowest `reachedBytes` among the last five probes that stopped on pressure on this OS build;
 - before the first such probe, the prior: 0.45 of total RAM. That sits below the measured kill line on both phones (S23 0.47, Pixel 9 0.53).
 
 A probe that reached its target raises nothing: it only proves that target. A recorded kill caps capacity below `need(killedSet)`. Survivals teach nothing, since the probe measures directly.
 
-**Check.** `check(set)` returns:
+**Check** (pending POC-274). `check(set)` returns:
 - `wont_fit`: need > total RAM;
 - `fits`: need ≤ capacity;
 - `check`: anything in between. Badges and the download sheet show "may not fit".
 
 It also returns `killedBefore` when a recorded kill's set needed no more than this one.
 
-**Load and entry path.**
+**Load and entry path** (pending POC-274).
 - `fits`: load, with the tripwire.
 - `check`: show "Checking memory…" and run `confirm(set)` (the probe, target = need).
   - Reached: load, with the tripwire.
@@ -71,15 +71,17 @@ It also returns `killedBefore` when a recorded kill's set needed no more than th
 
 The probe runs only after the user acts (a load, a voice entry). Never in the background: it makes Android reclaim other apps' memory, as the load itself would.
 
-**Tripwire.** `initLlama` gets `tripwire_swap_kb`, `tripwire_floor_kb` and `tripwire_remaining_kb`. llama.rn's progress callback reads `/proc/self/status` and `/proc/meminfo` on each call and returns `false` (llama.cpp aborts the load) when either:
+**Tripwire** (pending POC-274). `initLlama` gets `tripwire_swap_kb`, `tripwire_floor_kb` and `tripwire_remaining_kb`. llama.rn's progress callback reads `/proc/self/status` and `/proc/meminfo` on each call and returns `false` (llama.cpp aborts the load) when either:
 - own swap grew past the limit;
 - at progress 1.0, `MemAvailable` minus the KV and compute still to allocate falls below the floor.
 
 The abort frees the memory at once, and the app shows the same choices as `tight`. On iOS the tripwire is a no-op until the device run sets its signal.
 
-**Kills.** The marker records the resident set natively and synchronously on every residency change (see Contracts). On launch, a marker classified as a `kill` caps capacity and sets `killedBefore`.
+**Kills** (pending POC-274). The marker records the resident set natively and synchronously on every residency change (see Contracts). On launch, a marker classified as a `kill` caps capacity and sets `killedBefore`.
 
 ## Contracts and invariants
+
+All pending POC-274: none of these is enforced on `main` yet.
 
 - **One decision.** No caller compares bytes or reads RAM to decide fit; every status comes from `check()` / `confirm()`. The exceptions are display-only reads (usage stats, benchmark device card, error report) and the named exceptions under Traps.
 - **Whole set.** A check counts everything resident, plus what is being added. The probe runs with that resident set already in memory, so its target is only what is being added. A pairing that fits voice mode fits dictation, because dictation's set is a subset.
@@ -140,7 +142,7 @@ The abort frees the memory at once, and the app shows the same choices as `tight
 
 ## Verification
 
-- **Unit (planned)**, in `src/services/memory/__tests__/`:
+- **Unit (pending POC-274)**, in `src/services/memory/__tests__/`:
   - `ggufNeed` over verbatim GGUF headers: dense, Gemma 3, Gemma 4 E-series, LFM2, LFM2-MoE, Qwen3.5, Qwen3-VL with its projector, and a draft pair;
   - `check` zones, missing inputs and `killedBefore`;
   - `capacity` over probe logs (lowest recent, target-reached probes ignored, kill caps, OS build bump);
