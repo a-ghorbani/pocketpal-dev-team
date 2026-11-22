@@ -44,7 +44,7 @@ Whisper and TTS rows are their measured `runtimeBytes`. The need is the full nee
 - **Android signal:** either one stops it:
   - the app's own `VmSwap` grew more than 150 MB since the probe started. Incompressible pages that go to zram are real pressure, which is what lmkd acts on. This catches the S23.
   - `MemAvailable` fell below 0.25 GB. This catches phones whose lmkd kills before the kernel swaps app pages (OnePlus 6: own swap stayed 0, killed at 0.04–0.11 GB, safe when stopped at 0.25).
-- **iOS signal:** `os_proc_available_memory()` under the floor, or own compressed memory growing (pending the device run).
+- **iOS signal:** `kern.memorystatus_level` (system free memory, %) under a floor between 6 and 24 %. Not measured yet: a probe-only run with a level stop sets it. Neither `os_proc_available_memory()` nor the device compressor works (see Traps).
 
 The memory is back within one 250 ms sample of the probe ending. The probe takes 2–6 s.
 
@@ -142,6 +142,7 @@ All pending POC-274: none of these is enforced on `main` yet.
   - Metadata parsed before per-layer fields existed carries no `metadataVersion` and is re-read (`model-loading.md`, Contracts).
 - **With flash attention off, compute grows with context** (pending #1100). Without flash attention llama.cpp materialises the attention matrix: from 2k to 16k, Qwen3-1.7B goes from 329 to 572 MiB and LFM2.5-1.2B from 158 to 1082 MiB. With flash attention on, compute stays nearly flat. Android's default is `off`. Android `auto` is counted as off, an upper bound: on the host CPU `auto` resolved on, but this is unproven on a device. iOS `auto` is counted as on.
 - **An overstated need is a false refusal.** With the probe targeting the need, an estimate 10% high refuses what fits (S23 Qwen3-4B at 3k: the probe gave 3.31 of a 3.35 GB estimate; 3k survives unguarded). The estimator fix lands before the probe (pending #1100: 3.15 GiB at that point).
+- **iOS kills are system thrashing, not the per-process limit.** On the iPhone 13 Pro every kill was jetsam `proc-thrashing`, with `os_proc_available_memory` anywhere from 0.12 to 2.7 GB. With mmap on it read 2.85 GB while `memorystatus_level` was 4–6 %. 4k with mmap off was killed idle, 2.5 min after the reply. The device compressor grows as soon as anything is allocated: a probe that stops on it reaches 1.0–1.44 GB, below the 1.9 GB that 4k with mmap on keeps resident and survives with. Dispatch pressure and memory warnings never fired during a probe, and a load-time kill gives under 1.2 s of any signal.
 - **iOS need includes the weights.** `os_proc_available_memory` barely moves when mmap'd weights load (4.2 → 3.7 GB with a 4.3 GB file, iPhone 13 Pro). The split waits for the iOS device run.
 - **mmap is an input, not a policy.** `use_mmap` is a user setting whose default resolves to off on Android and on on iOS. Weights become evictable only when the effective mmap is on and nothing copies them: no OpenCL, Hexagon or CPU_REPACK (Q4_0 / IQ4_NL). Any change to that rule comes from a measured mmap study and changes `need`, not the policy.
 - **No phone-size tiers in memory decisions.** The prior is a share of this phone's own RAM, and the probe replaces it. `stateCacheBudgetMb` and any remaining RAM-threshold gate are named exceptions until moved onto `check()`.
