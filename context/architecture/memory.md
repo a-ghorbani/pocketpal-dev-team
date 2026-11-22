@@ -41,14 +41,16 @@ Out of scope: loading itself (`model-loading.md`), the Whisper and TTS engines (
 Whisper and TTS rows are their measured `runtimeBytes`. The need is the full need: every KV page counted as written, because a long chat writes them all.
 
 **Probe** (pending POC-274). `probeMemory(target)` maps anonymous memory in 64 MB chunks and fills each with incompressible data, up to `target`. After each chunk it reads its own pressure signal and stops at the first one. Then it unmaps everything and returns `reachedBytes` and why it stopped (`target`, `pressure`, `map_failed`).
-- **Android signal:** the app's own `VmSwap` grew more than 150 MB since the probe started. Incompressible pages that go to zram are real pressure, which is what lmkd acts on.
+- **Android signal:** either one stops it:
+  - the app's own `VmSwap` grew more than 150 MB since the probe started. Incompressible pages that go to zram are real pressure, which is what lmkd acts on. This catches the S23.
+  - `MemAvailable` fell below 0.25 GB. This catches phones whose lmkd kills before the kernel swaps app pages (OnePlus 6: own swap stayed 0, killed at 0.04–0.11 GB, safe when stopped at 0.25).
 - **iOS signal:** `os_proc_available_memory()` under the floor, or own compressed memory growing (pending the device run).
 
 The memory is back within one 250 ms sample of the probe ending. The probe takes 2–6 s.
 
 **Capacity** (pending POC-274). What this phone gave the app, in the need's unit:
 - the lowest `reachedBytes` among the last five probes that stopped on pressure on this OS build;
-- before the first such probe, the prior: 0.45 of total RAM. That sits below the measured kill line on both phones (S23 0.47, Pixel 9 0.53).
+- before the first such probe, the prior: 0.45 of total RAM. That sits below the measured kill line on all three phones (S23 0.47, Pixel 9 0.53, OnePlus 6 ~0.67).
 
 A probe that reached its target raises nothing: it only proves that target. A recorded kill caps capacity below `need(killedSet)`. Survivals teach nothing, since the probe measures directly.
 
@@ -114,7 +116,7 @@ All pending POC-274: none of these is enforced on `main` yet.
   - either platform: need > capacity.
 - **Durable marker, fail open.** The marker is stored natively and synchronously under its own key, never through `makePersistable`. A failed write logs and never blocks the allocation. The outcome log keeps one latest record per set identity and outcome.
 - **Single writer.** `MemoryStore` alone writes probes, outcomes and the marker. `ModelStore` writes GGUF metadata and nothing about capacity.
-- **Every constant has a measured reason beside it.** That covers the 0.45 prior, the 64 MB chunk, the 150 MB probe stop, the tripwire limits, the size factor and `runtimeBytes`. A constant without one fails review.
+- **Every constant has a measured reason beside it.** That covers the 0.45 prior, the 64 MB chunk, the 150 MB swap stop, the 0.25 GB `MemAvailable` stop, the tripwire limits, the size factor and `runtimeBytes`. A constant without one fails review.
   - `NON_BUFFER_BYTES_PER_VOCAB_TOKEN` is 384 (pending TASK-20261122-1127). Measured on the host as RSS above llama.cpp's buffers at load: 170–451 B per vocab token across 12 GGUFs, the same at 2k and 16k. A full context fill never touched the extra allocations made at context init. One device cross-check: Pixel 9, Qwen3-1.7B at 2k, +40 MB measured against 58 MB from the constant.
   - `PRE_PROBE_FIT_MARGIN` is 1.0 (pending TASK-20261122-1127). A product call still open may set it to 1.1 until the probe lands. If it does, the probe PR must set it back to 1.0 or delete it, or the S23 3k false refusal returns.
 
@@ -124,7 +126,8 @@ All pending POC-274: none of these is enforced on `main` yet.
 - **The line is a different share of RAM on each phone.** S23 (7.4 GB) dies at ~0.47; Pixel 9 (11.85 GB) at ~0.53. No fixed share fits both, which is why capacity is measured.
 - **Simple in-app signals do not carry across phones.**
   - Own swap predicted every S23 kill, but the Pixel lives with 2 GB of it: untouched KV pages are zeros, which zram stores almost free.
-  - A `MemAvailable` floor fails too: the Pixel survives at 0.24 GB (0.02 GB during a probe), the S23 dies near 0.5 GB.
+  - A `MemAvailable` floor alone fails too: the Pixel survives at 0.24 GB (0 during a probe), the S23 dies near 0.5 GB. Swap alone is blind on the OnePlus 6, which never swaps app pages. Only the pair is safe on all three, and the floor costs the Pixel ~1.1 GB of capacity (3.6 instead of 4.7 GiB): loads in that band get the `tight` sheet, not a refusal.
+  - Probe chunk time (stop after two chunks 3× slower than the first ones) does not work. On the Pixel it spikes 2–3× with GBs free; on the OnePlus it stays under 3× until lmkd kills the app (2 of 3 runs).
   - `ActivityManager.lowMemory` triggers at 390 MB on the S23, after kills start.
   - PSI (`/proc/pressure/memory`, lmkd's own input), `/proc/vmstat` and zram stats are denied to apps.
 
