@@ -4,7 +4,7 @@
 
 This doc covers two things: inbound `pocketpal://` links, and the outbound Hugging Face (HF) User-Agent attribution wire. The links are the `hub/run` "Use this model" route, the iOS Shortcuts `chat` route, and the E2E-only routes. The flat routes it navigates to belong to `app-shell.md`. Universal Links, App Links, and the HF Local-App registration (which lives in an external repo) are not implemented.
 
-**Not on `main` yet:** the Android User-Agent site is `DownloadEngine.kt` only once the resumable-downloads branch lands (`model-download.md`); until then `main` sets it in `DownloadWorker.kt`. Open PR #897 adds the `llama://` pairing route (and `llama` in the iOS scheme allow-list). The previous version of this doc described it (`git show 1ad6ce1:context/architecture/deep-linking.md`); distill it back in when it lands.
+**Not on `main` yet:** open PR #897 adds the `llama://` pairing route (and `llama` in the iOS scheme allow-list). The previous version of this doc described it (`git show 1ad6ce1:context/architecture/deep-linking.md`); distill it back in when it lands.
 
 ## Code map
 
