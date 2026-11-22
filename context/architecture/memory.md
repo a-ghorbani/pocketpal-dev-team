@@ -19,6 +19,7 @@ Out of scope: loading itself (`model-loading.md`), the Whisper and TTS engines (
 | `src/services/memory/check.ts` (pending POC-274) | `check(set) → {status, needBytes, capacityBytes, totalBytes, rows, killedBefore}`, the only fit decision, with no side effects. `confirm(set)` runs the probe for a `check` status and returns `fits` or `tight` with `reachedBytes` |
 | `src/services/memory/need.ts` (pending POC-274) | `need(set)`: one row per component, each with its `basis` (`engine` / `gguf` / `size`) |
 | `src/services/memory/ggufNeed.ts` (pending POC-274; replaces `utils/memoryEstimator.ts`) | per-architecture formula from GGUF metadata: weights, per-layer KV, recurrent state, compute, checkpoints, draft, MTP, projector |
+| `src/utils/memoryEstimator.ts` (pending TASK-20261122-1127) | the `gguf` basis until `ggufNeed.ts` takes it over: `parseGGUFMetadata` and the per-architecture text-side formula. The projector stays at file size × 1.1. Fixtures: `jest/fixtures/gguf-memory/` (captured metadata plus llama.cpp buffer sizes) |
 | `src/services/memory/capacity.ts` (pending POC-274; replaces the stored ceiling) | `capacity()`: the lowest recent pressure-stopped probe, else the platform prior, capped by kills |
 | `src/services/memory/residentSet.ts` (pending POC-274) | `residentNow()`: the loaded context (model, projector, draft, effective init params), the active TTS engine, the pinned Whisper tier; `withAdded(set, component)` |
 | `src/store/MemoryStore.ts` (pending POC-274) | probe log, outcome log (kills), marker, `ready` (hydrated and last session classified). Single writer of all of them |
@@ -34,7 +35,7 @@ Out of scope: loading itself (`model-loading.md`), the Whisper and TTS engines (
 
 **Need** (pending POC-274). `need(set)` sums rows in one unit: bytes the components add above what is resident before them. A chat row's basis, best first:
 1. `engine`: llama.rn's no-alloc dry run (`common_get_device_memory_data`).
-2. `gguf`: the formula over local metadata or the remote header.
+2. `gguf`: the formula over local metadata or the remote header. Today's `gguf` basis is `getModelMemoryRequirement` (pending TASK-20261122-1127). It computes the buffers llama.cpp allocates: weights at file size, KV per layer over `block_count − nextn_predict_layers`, recurrent state, and compute. On top of the buffers it adds headroom = max(n_vocab × `NON_BUFFER_BYTES_PER_VOCAB_TOKEN`, buffers × (`PRE_PROBE_FIT_MARGIN` − 1)).
 3. `size`: file size × the measured factor, when no header can be read.
 
 Whisper and TTS rows are their measured `runtimeBytes`. The need is the full need: every KV page counted as written, because a long chat writes them all.
@@ -114,6 +115,8 @@ All pending POC-274: none of these is enforced on `main` yet.
 - **Durable marker, fail open.** The marker is stored natively and synchronously under its own key, never through `makePersistable`. A failed write logs and never blocks the allocation. The outcome log keeps one latest record per set identity and outcome.
 - **Single writer.** `MemoryStore` alone writes probes, outcomes and the marker. `ModelStore` writes GGUF metadata and nothing about capacity.
 - **Every constant has a measured reason beside it.** That covers the 0.45 prior, the 64 MB chunk, the 150 MB probe stop, the tripwire limits, the size factor and `runtimeBytes`. A constant without one fails review.
+  - `NON_BUFFER_BYTES_PER_VOCAB_TOKEN` is 384 (pending TASK-20261122-1127). Measured on the host as RSS above llama.cpp's buffers at load: 170–451 B per vocab token across 12 GGUFs, the same at 2k and 16k. A full context fill never touched the extra allocations made at context init. One device cross-check: Pixel 9, Qwen3-1.7B at 2k, +40 MB measured against 58 MB from the constant.
+  - `PRE_PROBE_FIT_MARGIN` is 1.0 (pending TASK-20261122-1127). A product call still open may set it to 1.1 until the probe lands. If it does, the probe PR must set it back to 1.0 or delete it, or the S23 3k false refusal returns.
 
 ## Traps and decisions
 
@@ -131,9 +134,11 @@ All pending POC-274: none of these is enforced on `main` yet.
 - **The probe costs background apps.** lmkd reclaims cached apps to give the probe its memory, as it would for the load. That is why it never runs in the background or on a timer.
 - **The probe varies.** S23 runs reached 3.28–4.00 GB, Pixel 9 4.85–4.98. Capacity takes the lowest recent, so the fast path is never wider than the worst observed run.
 - **Arrays in metadata.** `head_count_kv` is per-layer on hybrids (LFM2: `[0,0,8,…]`). A scalar parse returns NaN, and the old fallback to `n_head` counted KV on every layer: LFM2.5-8B at 16k was estimated at 9.5 GB against 6.7 GB measured.
-  - `vocab_size` is often absent (Gemma, Qwen3.5). The real vocab is the length of `tokenizer.ggml.tokens`; an arch default halves the compute buffer.
-  - SWA patterns, `full_attention_interval` and `shared_kv_layers` decide which layers hold KV.
-- **An overstated need is a false refusal.** With the probe targeting the need, an estimate 10% high refuses what fits (S23 Qwen3-4B at 3k: the probe gave 3.31 of a 3.35 GB estimate; 3k survives unguarded). The estimator fix lands before the probe.
+  - `vocab_size` is often absent (Gemma, Qwen3.5). The real vocab is the length of `tokenizer.ggml.tokens`; an arch default halves the compute buffer. The "per-architecture compute extra" seen on Phi-4-mini and Gemma is that vocabulary. With the real vocab, one generic compute formula covers all 20 measured GGUFs, landing between −3.2% and +3.5% of llama.cpp's buffers plus overhead (pending TASK-20261122-1127).
+  - These keys decide which layers hold KV: SWA patterns (a bool array, a period, or the per-architecture default: gemma2 2, gemma3 6, gemma3n 5), `attention.recurrent_layers` (which wins over `full_attention_interval`, which defaults to 4 for qwen35, qwen35moe and qwen3next), and `shared_kv_layers`. An unknown architecture with a window and no pattern counts every layer as global, an upper bound that also matches phi3, which ignores its window.
+  - Metadata parsed before per-layer fields existed carries no `metadataVersion` and is re-read (`model-loading.md`, Contracts).
+- **With flash attention off, compute grows with context** (pending TASK-20261122-1127). Without flash attention llama.cpp materialises the attention matrix: from 2k to 16k, Qwen3-1.7B goes from 329 to 572 MiB and LFM2.5-1.2B from 158 to 1082 MiB. With flash attention on, compute stays nearly flat. Android's default is `off`. Android `auto` is counted as off, an upper bound: on the host CPU `auto` resolved on, but this is unproven on a device. iOS `auto` is counted as on.
+- **An overstated need is a false refusal.** With the probe targeting the need, an estimate 10% high refuses what fits (S23 Qwen3-4B at 3k: the probe gave 3.31 of a 3.35 GB estimate; 3k survives unguarded). The estimator fix lands before the probe (pending TASK-20261122-1127: 3.15 GiB at that point).
 - **iOS need includes the weights.** `os_proc_available_memory` barely moves when mmap'd weights load (4.2 → 3.7 GB with a 4.3 GB file, iPhone 13 Pro). The split waits for the iOS device run.
 - **mmap is an input, not a policy.** `use_mmap` is a user setting whose default resolves to off on Android and on on iOS. Weights become evictable only when the effective mmap is on and nothing copies them: no OpenCL, Hexagon or CPU_REPACK (Q4_0 / IQ4_NL). Any change to that rule comes from a measured mmap study and changes `need`, not the policy.
 - **No phone-size tiers in memory decisions.** The prior is a share of this phone's own RAM, and the probe replaces it. `stateCacheBudgetMb` and any remaining RAM-threshold gate are named exceptions until moved onto `check()`.
@@ -142,6 +147,7 @@ All pending POC-274: none of these is enforced on `main` yet.
 
 ## Verification
 
+- **Unit, today's estimate** (pending TASK-20261122-1127): `src/store/__tests__/ModelStore.memoryEstimate.test.ts` checks every captured GGUF at every captured context and flash-attention setting, enters through `fetchAndPersistGGUFMetadata`, and also covers the stored-metadata refresh; `src/utils/__tests__/memoryEstimator.test.ts` covers hostile metadata, the paired draft and purity.
 - **Unit (pending POC-274)**, in `src/services/memory/__tests__/`:
   - `ggufNeed` over verbatim GGUF headers: dense, Gemma 3, Gemma 4 E-series, LFM2, LFM2-MoE, Qwen3.5, Qwen3-VL with its projector, and a draft pair;
   - `check` zones, missing inputs and `killedBefore`;
