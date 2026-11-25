@@ -29,7 +29,7 @@ This doc covers the E2E-only on-device benchmark matrix on Android and iOS: the 
 The host builds `bench-config.json` and puts it in the bench dir: Android's `ExternalDirectoryPath` via adb, or the iOS app's `Documents` via `devicectl device copy to --domain-type appDataContainer`. It then fires `pocketpal://e2e/benchmark?autostart=1` (on iOS, `devicectl device process launch --payload-url` to the running app). The screen's autostart effect calls the same `onRun` the `bench-run-button` uses. `onRun` runs `loadConfig` then `runMatrix`.
 
 `runMatrix`:
-1. Resolve `benchBase` (`DEFAULT_BENCH_BASE_PARAMS` with `n_threads` from `getRecommendedThreadCount()`) and GPU/Hexagon device names once through `getDeviceOptions()`.
+1. Resolve `benchBase` (`DEFAULT_BENCH_BASE_PARAMS` with `n_threads` from `getRecommendedThreadCount()`, the app default; `model-loading.md`) and GPU/Hexagon device names once through `getDeviceOptions()`.
 2. Expand cells over model × quant × backend × `expandAxes(settings_axes)`.
 3. Turn on native logging, call `modelStore.enterBenchmarkMode()`, claim keep-awake, and write the report shell.
 4. For each cell: a backend pre-check, then download if needed through `modelStore.downloadHFModel` (30-minute deadline), then `composeCellParams`, a direct `initLlama`, backend validation from native-log signals, `ctx.bench(pp, tg, pl, nr)`, and a row appended. The report file is rewritten after every cell.
@@ -86,6 +86,7 @@ Screen status values are `idle`, `running:<i/n:model/quant/backend[/overrides]>`
 - **The `ggml_opencl:` large-buffer anchors are prefix-agnostic,** because merge re-derives signals from old raw reports whose lines carry the pre-0.13.0-rc.5 `lm_` prefix. The legacy `lm_ggml_opencl: Initializing` and `lm_ggml_opencl: device <name>` anchors must stay prefixed: a bare `ggml_opencl: device` matches the `device FP16 support: true` line and records it as the device name.
 - **A clean compare does not prove large-buffer mode.** `large_buffer_*` is not a compare flag, so read it on GPU rows: on an Adreno A7X/A8X device one of `large_buffer_enabled` / `large_buffer_unsupported` must be true, and both false means the env var never reached native. The large-buffer lines print on every OpenCL context init, inside the capture window. The Hexagon registry line fires in `getDeviceOptions()`, before the window opens, which is why `hexagon_init` is false on every baseline row.
 - **The committed baselines (llama.rn 0.12.0-rc.9) predate the large-buffer env var** (#699). On a driver that lacks `cl_qcom_large_buffer`, `opencl` → `cpu+opencl-partial` is that change, not a regression: check `large_buffer_unsupported` first.
+- **Baselines record `n_threads=6`** (pending #1071). Where the fast-core default moved a device's base (to 4 on phones with little cores), its rows fingerprint differently and show in `benchmark-compare.ts` as missing plus new, not as a regression, until re-measured; pin `n_threads: 6` to compare against an old baseline.
 - **The v1.1 bump bundled the settings sweep and Hexagon.** Both change row identity, and one migration beat two.
 
 ## Verification
