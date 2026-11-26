@@ -35,7 +35,7 @@ Out of scope: loading itself (`model-loading.md`), the Whisper and TTS engines (
 
 **Need** (pending POC-274). `need(set)` sums rows in one unit: bytes the components add above what is resident before them. A chat row's basis, best first:
 1. `engine`: llama.rn's no-alloc dry run (`common_get_device_memory_data`).
-2. `gguf`: the formula over local metadata or the remote header. Today's `gguf` basis is `getModelMemoryRequirement` (pending #1100). It counts what the load holds resident: weights at file size, on Android a tied embedding's second copy, KV per layer over `block_count − nextn_predict_layers`, recurrent state, and compute. Compute is counted as written on Android (attention + mask + graph + one logits row) and as reserved on iOS (max(vocab × ubatch × 4, attention) + mask + graph). On top of that it adds headroom = max(n_vocab × `NON_BUFFER_BYTES_PER_VOCAB_TOKEN`, buffers × (`PRE_PROBE_FIT_MARGIN` − 1)).
+2. `gguf`: the formula over local metadata or the remote header. Today's `gguf` basis is `getModelMemoryRequirement` (pending #1100). It counts what the load holds resident: weights at file size, on Android a tied embedding's second copy, KV per layer over `block_count − nextn_predict_layers`, recurrent state, and compute. Compute is counted as written on Android (attention + mask + graph + one logits row) and as reserved on iOS (max(vocab × ubatch × 4, attention) + mask + graph). On top of that it adds headroom = n_vocab × `NON_BUFFER_BYTES_PER_VOCAB_TOKEN`, with no extra fit margin before the probe.
 3. `size`: file size × the measured factor, when no header can be read.
 
 Whisper and TTS rows are their measured `runtimeBytes`. The need is the full need: every KV page counted as written, because a long chat writes them all.
@@ -118,7 +118,7 @@ All pending POC-274: none of these is enforced on `main` yet.
 - **Single writer.** `MemoryStore` alone writes probes, outcomes and the marker. `ModelStore` writes GGUF metadata and nothing about capacity.
 - **Every constant has a measured reason beside it.** That covers the 0.45 prior, the 64 MB chunk, the 150 MB swap stop, the 0.25 GB `MemAvailable` stop, the iOS 15 % level stop, the tripwire limits, the size factor and `runtimeBytes`. A constant without one fails review.
   - `NON_BUFFER_BYTES_PER_VOCAB_TOKEN` is 384 (pending #1100). Measured on the host as RSS above llama.cpp's buffers at load: 170–451 B per vocab token across 12 GGUFs, the same at 2k and 16k. A full context fill never touched the extra allocations made at context init. One device cross-check: Pixel 9, Qwen3-1.7B at 2k, +40 MB measured against 58 MB from the constant.
-  - `PRE_PROBE_FIT_MARGIN` is 1.0 (pending #1100). A product call still open may set it to 1.1 until the probe lands. If it does, the probe PR must set it back to 1.0 or delete it, or the S23 3k false refusal returns.
+  - No fit margin on top of the estimate (pending #1100): the operator ruled out a ×1.1 or 5 % margin before the probe. A device run showed loads that the margined number would warn on fit, with the estimate 2–3 % above real use.
 
 ## Traps and decisions
 
