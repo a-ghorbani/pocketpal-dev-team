@@ -24,7 +24,7 @@ This doc covers how the preset model list comes from device rules, how capabilit
 | `src/utils/contextInitParamsVersions.ts` | `contextInitParams` version migrations; they run only on stored benchmark results (`benchmarkMigration.ts`), never on the store's persisted params |
 | `src/utils/deviceCapabilities.ts` | `resolveThreadDefault` (pure default thread rule), `legacyThreadCount`, `getRecommendedThreadCount`; Android per-core `cpuMaxFreqsKhz` / `cpuCapacities` come from `HardwareInfoModule.kt` `getCPUInfo` (pending #1071) |
 | `src/components/ErrorSnackbar/`, `src/components/ModelErrorReportSheet/` | load-failure surface and **Report** |
-| `android/app/src/main/java/com/pocketpalai/MainApplication.kt` | process env for ggml (`GGML_OPENCL_ADRENO_USE_LARGE_BUFFER`), set before `SoLoader.init` |
+| `android/app/src/main/java/com/pocketpalai/MainApplication.kt` | process env for ggml (`GGML_OPENCL_ADRENO_USE_LARGE_BUFFER`, any value requests it), set before `SoLoader.init`; ggml turns large buffer on only where the driver lists `cl_qcom_large_buffer` and accepts the option (`release.md`, (pending TASK-20261129-0636)) |
 | `ios/PocketPal/AppDelegate.swift`, `ios/PocketPal/LlamaMetalGate.swift` | process env for ggml: `GGML_METAL_DEVICES=0` when `disablesGgmlMetal` (#1023; `disablesLlamaMetal` before) (`!iOS18OrLater \|\| !supportsApple6`) holds, set first in `didFinishLaunching`, before any llama.rn call. The Metal device is probed only on iOS 18+. (#1020) The same branch sets `WSP_GGML_METAL_DEVICES=0` (whisper on CPU), and `WSP_GGML_METAL_TENSOR_DISABLE=1` is set on every launch |
 
 ## How it works
