@@ -96,7 +96,7 @@ npx tsx e2e/scripts/memory-compare.ts <baseline.json> <current.json>
 ## Typical Workflow
 
 1. Check if physical devices are connected (`adb devices`). Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` unless the host profile (`context-private/host.md`) lists an iOS toolchain.
-2. For each device you'll run against, look up the model from the mapping table and ensure LM Studio has it loaded (if relevant): `./tools/lmstudio.sh ensure "qwen/qwen3-1.7b"` (etc.) (`LMSTUDIO_API_KEY` or `REMOTE_SERVER_API_KEY` from the environment when the server needs a key; defaults to `lm-studio`)
+2. For remote-server checks, use the LLM server named in the host profile (`context-private/host.md`, Local services); load the device's mapped model there if that server needs it.
 3. Build IPA and APK (in parallel if both platforms needed, skip if already built)
 4. Run profiling on each device with the **device's** `TEST_MODELS` from the mapping (do not use a single global model)
 5. Compare each result against the matching baseline in `e2e/baselines/memory/`
@@ -130,21 +130,9 @@ Show a table with both platforms:
 
 Include peak memory summary and PASS/FAIL status from the comparison script.
 
-## LM Studio Model Manager
-
-`tools/lmstudio.sh` manages models on the LM Studio server. Key commands:
-
-- `status` — show loaded models
-- `list` — list all downloaded models
-- `ensure <model-key>` — load model if not already loaded (unloads others first)
-- `load <model-key>` — force load (unloads all first)
-
-Reads `LMSTUDIO_API_KEY` or `REMOTE_SERVER_API_KEY` from the environment (default `lm-studio`). The operator exports it; agents never read the e2e env file for it. If it is missing, ask the operator.
-
 ## Notes
 
 - Always kill stale Appium first: `lsof -ti:4723 | xargs kill -9 2>/dev/null || true`
-- Always ensure the correct model is loaded on LM Studio before running remote-server tests
 - iOS and Android runs are independent — run them in parallel or sequentially
 - `yarn install` and `pod install` may be needed after merges that change native deps
 - The comparison script exits 0 (pass) or 1 (regression) — both thresholds must be exceeded to fail
