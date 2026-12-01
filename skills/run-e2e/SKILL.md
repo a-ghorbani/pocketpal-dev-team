@@ -13,7 +13,7 @@ You are building PocketPal AI from source in a worktree and running E2E specs ag
 
 1. **No CI gate on E2E.** `.github/workflows/e2e-tests.yml` is a manual `workflow_dispatch` that only uploads the Android APK as an artifact; no specs are executed. Treat "E2E green" claims outside this skill as unverified until reproduced locally.
 2. **Android uses a separate `e2e` flavor**, package `com.pocketpalai.e2e`, output at `android/app/build/outputs/apk/e2e/releaseE2e/app-e2e-releaseE2e.apk`. The prod APK (`outputs/apk/release/app-release.apk`) is non-debuggable and has the `src/__automation__/` bridge DCE-stripped — specs against it silently no-op. Always build via `yarn android:build:e2e`, never `assembleRelease`.
-3. **iOS has no separate flavor.** Same bundleId as prod (`ai.pocketpal`), differentiated only by the `__E2E__` define from `babel.config.js: transform-define` driven by `E2E_BUILD=true`. `yarn ios:build:e2e` is the only correct build command for sim tests; `yarn ios:build:ipa` for iOS devices.
+3. **iOS has no separate flavor.** Same bundleId as prod (`ai.pocketpal`), differentiated only by the `__E2E__` define from `babel.config.js: transform-define` driven by `E2E_BUILD=true`. `yarn ios:build:e2e` is the only correct build command for sim tests; `yarn ios:build:ipa` for iOS devices on a host with Xcode; otherwise a build-only IPA from `ios-lab:router`.
 4. **Reset behaviour differs across platforms.** iOS uses `noReset:false, fullReset:false` — install state (including downloaded models) is preserved across runs. Android uses `fullReset:true` — the app is reinstalled every run and any downloaded model is lost. Plan timing accordingly.
 5. **`e2e/devices.json` is gitignored and per-worktree**, copied from the submodule's local copy by `tools/sync-worktree-config.sh`; that copy may point Android `appPath` at the prod-release path. Each Android `appPath` must match the APK under test: the e2e-flavor output (`../android/app/build/outputs/apk/e2e/releaseE2e/app-e2e-releaseE2e.apk`) for a local `yarn android:build:e2e`. `tools/run-pr-e2e.sh` rewrites it to the APK it fetched. A wrong path surfaces as `WebDriverError: The application at '...' does not exist`, even when the build itself succeeded.
 6. **`TIMEOUTS.appReady = 60s`** in `e2e/fixtures/models.ts`. Most specs block on the `chat-input` testID for 60s before doing anything else. A broken first-paint manifests as `no such element 'chat-input'` after roughly the appReady timeout.
@@ -40,7 +40,7 @@ Verify before starting a run:
 - **Local branch is in sync with origin**. Stale checkouts produce results that don't reflect the code being shipped.
 - **iOS simulator is booted** (the runner does not boot it).
 - **Android emulator or device is attached and showing as `device`** in `adb devices`.
-- **Phone claimed.** Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` (this host has no iOS toolchain).
+- **Phone claimed.** Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` unless the host profile (`context-private/host.md`) lists an iOS toolchain.
 - **Appium ports 4723 and 4724 are free** — the WDIO config spawns Appium on these (see `wdio.{ios,android}.local.conf.ts`); a leftover daemon from a previous run causes session creation to hang.
 
 ## Step 2 — One-time worktree setup

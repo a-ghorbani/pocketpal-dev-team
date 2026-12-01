@@ -17,9 +17,9 @@ Request: $ARGUMENTS
 
 Sweeps `(model × quant × backend)` cells through llama.rn on a real device, recording prompt-processing tok/s (`pp_avg`), token-generation tok/s (`tg_avg`), wall time, peak memory, and the **effective backend** (`cpu` / `opencl` / `cpu+opencl-partial` / `hexagon` / `cpu+hexagon-partial` / `metal` / `cpu+metal-partial` / `unknown`) derived live from native log lines. Compares the resulting report against the device's committed baseline to flag perf regressions or silent backend fallbacks.
 
-Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed). This host has no iOS toolchain: iOS runs go through `ios-router`.
+Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed). iOS runs: build locally if the host profile (`context-private/host.md`) lists an iOS toolchain, else through `ios-lab:router` (`skills/ios-router`).
 
-Android runs through the WDIO spec or `yarn build:bench-config --push` below. On a physical iPhone, run `yarn bench:ios --device <udid> [--app ../ios/build/PocketPal.ipa]` from the app worktree's `e2e/` (build with `yarn ios:build:ipa`; `--dry-run` first). It drives the same matrix with `xcrun devicectl` only and pulls, stamps and pass-gates the report itself (`e2e/README.md`, "iOS (physical iPhone)").
+Android runs through the WDIO spec or `yarn build:bench-config --push` below. On a physical iPhone, run `yarn bench:ios --device <udid> [--app ../ios/build/PocketPal.ipa]` from the app worktree's `e2e/` on a host with Xcode (build with `yarn ios:build:ipa`, or get a build-only IPA from `ios-lab:router`; `--dry-run` first). It drives the same matrix with `xcrun devicectl` only and pulls, stamps and pass-gates the report itself (`e2e/README.md`, "iOS (physical iPhone)").
 
 **`--app` replaces the App Store PocketPal** (same bundle id `ai.pocketpal`) and wipes its data. Get the user's explicit OK before installing. Keep the iPhone unlocked and on power, and do not lock it mid-run. iOS baselines are separate from Android ones: merge and compare refuse cross-platform input.
 

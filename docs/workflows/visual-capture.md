@@ -27,7 +27,7 @@ Decision rule:
 | Post captures to the PR | `pocketpal-pipeline-reviewer` (Flavour C pairs included), immediately after `tools/ghb pr create`, via `tools/post-pr-visual-evidence.sh`. |
 | Enforce | `pocketpal-pipeline-reviewer` — "UI changed but no visual-evidence comment on the PR" is a `BLOCKER`. |
 
-Device runs claim a phone through agistry first and release it after. This host has no iOS toolchain: the `yarn e2e:ios`, `yarn ios:build:e2e` and `xcrun simctl` steps below run through `ios-router`.
+Device runs claim a phone through agistry first and release it after. The `yarn e2e:ios`, `yarn ios:build:e2e` and `xcrun simctl` steps below need Xcode: run them locally if the host profile (`context-private/host.md`) lists an iOS toolchain, else through `ios-lab:router`.
 
 ## Freshness and build prerequisites
 

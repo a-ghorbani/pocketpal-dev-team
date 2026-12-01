@@ -62,7 +62,7 @@ yarn ios --configuration Release
 yarn android --variant=release
 ```
 
-Run the iOS build through `ios-router` (this host has no iOS toolchain) and record the result. Fix failures before moving on; if stuck, report the exact error and reply `BLOCKED`.
+Run the iOS build locally if the host profile (`context-private/host.md`) lists an iOS toolchain, else mark it `needs ios-router`; record the result. Fix failures before moving on; if stuck, report the exact error and reply `BLOCKED`.
 
 ## Finish
 

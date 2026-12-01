@@ -23,7 +23,7 @@ How a story's `evidence.md` and `decisions.md` are planned, filled, and read. Pi
 | a heuristic that filters, blocks, or parses | false-positive cases that must still pass, alongside the hostile ones |
 | imported or external data reaching a file, network, or render sink | a hostile input at each sink that is reachable on `main` |
 | voice, audio, mic, TTS / ASR engines | the voice specs and `tts-memory-profile`; a device run covering first-time setup, interruption, and a model that does not fit |
-| iOS-only code paths | a run through `ios-router`; this host has no iOS |
+| iOS-only code paths | an iOS run: local if the host profile allows it, else through `ios-router` |
 | render-heavy paths, perf claims | the Reassure gate; an on-device A/B for any claimed speed-up or regression: the branch against `main` in one session, interleaved and cooled (`skills/bench`), with enough runs that the gap exceeds the run-to-run spread; one run decides nothing |
 
 | Stage | Evidence work |

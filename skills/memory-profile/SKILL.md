@@ -55,7 +55,7 @@ Override per-run with `--model <id>` if needed; available model IDs are in `e2e/
 
 ### Builds Required
 
-- iOS real device: `yarn ios:build:ipa` (outputs `ios/build/PocketPal.ipa`)
+- iOS real device: `yarn ios:build:ipa` on a host with Xcode (outputs `ios/build/PocketPal.ipa`), else a build-only IPA from `ios-lab:router`
 - Android: `yarn android:build:e2e` (outputs the e2e-flavor APK; what `e2e/scripts/memory-profile.sh` builds)
 - iOS simulator: `yarn ios:build:e2e` (outputs .app)
 
@@ -95,7 +95,7 @@ npx tsx e2e/scripts/memory-compare.ts <baseline.json> <current.json>
 
 ## Typical Workflow
 
-1. Check if physical devices are connected (`adb devices`). Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` (this host has no iOS toolchain).
+1. Check if physical devices are connected (`adb devices`). Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` unless the host profile (`context-private/host.md`) lists an iOS toolchain.
 2. For each device you'll run against, look up the model from the mapping table and ensure LM Studio has it loaded (if relevant): `./tools/lmstudio.sh ensure "qwen/qwen3-1.7b"` (etc.) (`LMSTUDIO_API_KEY` or `REMOTE_SERVER_API_KEY` from the environment when the server needs a key; defaults to `lm-studio`)
 3. Build IPA and APK (in parallel if both platforms needed, skip if already built)
 4. Run profiling on each device with the **device's** `TEST_MODELS` from the mapping (do not use a single global model)
