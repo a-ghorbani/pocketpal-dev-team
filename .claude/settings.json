@@ -15,7 +15,8 @@
       "Agent",
       "Skill",
       "Edit",
-      "Write"
+      "Write",
+      "Bash(gh workflow run e2e-tests.yml:*)"
     ],
     "ask": [
 	"Bash(git reset --hard:*)"
