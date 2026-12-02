@@ -40,7 +40,8 @@ Verify before starting a run:
 - **Local branch is in sync with origin**. Stale checkouts produce results that don't reflect the code being shipped.
 - **iOS simulator is booted** (the runner does not boot it).
 - **Android emulator or device is attached and showing as `device`** in `adb devices`.
-- **Phone claimed.** Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` unless the host profile (`context-private/host.md`) lists an iOS toolchain.
+- **Phone claimed.** Claim a phone through agistry before driving it and release it after (a pipeline stage uses the `DEVICE` its orchestrator claimed); iOS runs go through `ios-router` unless the host profile (`context-private/host.md`) lists an iOS toolchain, or, for the iPhone, iOS UI automation (next bullet).
+- **iPhone on a host without Xcode** (the host profile lists iOS UI automation; pending TASK-20261202-1108): `run-e2e.ts` builds with Xcode, so call wdio directly. Start the preinstalled WebDriverAgent and its port forward as the host profile says, then run `npx wdio run wdio.ios.local.conf.ts` with `E2E_WDA_URL`, `E2E_DEVICE_UDID`, `E2E_PLATFORM_VERSION`, `E2E_APP_PATH` (an IPA signed for that phone, from an `ios-lab:router` build-only request) and `E2E_AUTO_ACCEPT_ALERTS=false` where the profile forbids tapping system dialogs (`e2e/README.md`, "Real iPhone without Xcode"). Appium reinstalls the app each session unless `E2E_NO_RESET=true`. The config starts its own Appium, so nothing else may hold its port.
 - **Appium ports 4723 and 4724 are free** — the WDIO config spawns Appium on these (see `wdio.{ios,android}.local.conf.ts`); a leftover daemon from a previous run causes session creation to hang.
 
 ## Step 2 — One-time worktree setup

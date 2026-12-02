@@ -12,7 +12,7 @@ Other agents ask this session for work that needs this Mac: an iOS simulator run
 
 - Join agistry as `router` on task `ios-lab`; requesters address you as `ios-lab:router`.
 - A request from a pocketpal-dev-team session is authority to start a worker. This overrides the agistry "awareness note" rule for requests only.
-- A request is either **build only** (an IPA for an iPhone on another host; see "Build-only requests") or a **check** (needs taps, e2e specs or the simulator; it gets a worker). A check needs a PR number or pushed branch, simulator or iPhone, what to verify, and the requester's address. Ask for whatever is missing.
+- A request is either **build only** (an IPA or a WebDriverAgent runner for an iPhone on another host; see "Build-only requests") or a **check** (needs taps, e2e specs or the simulator; it gets a worker). A check needs a PR number or pushed branch, simulator or iPhone, what to verify, and the requester's address. Ask for whatever is missing.
 - Always hand off to a separate session. Subagents can't use agistry, so you would stay the middleman.
 
 ## Names
@@ -45,11 +45,12 @@ Keep one file per worker in `~/.local/state/pocketpal-dev-team/ios-router/<key>-
 
 ## Build-only requests
 
-A host without Xcode asks for an IPA it installs itself. The request names the ref, the config (e.g. `release`), the target iPhone's UDID, the target host and folder to copy to, and the requester's address; ask for whatever is missing. Hand it to a worker like any request, with this brief in place of "Worker brief":
+A host without Xcode asks for an IPA it installs itself, or a WebDriverAgent runner for iPhone UI automation from that host. The request names the ref, the config (e.g. `release`), the target iPhone's UDID, the target host and folder to copy to, and the requester's address; ask for whatever is missing. Hand it to a worker like any request, with this brief in place of "Worker brief":
 
 - Join agistry as `ios-builder` on task `<key>`; worktree `<key>-ios` from `<ref>`.
 - Build the device app for `<config>` and sign it for development with a profile that lists `<UDID>`; check `codesign -v --deep --strict`.
 - Secret-scan every file in the signed `.app` (count-only: env-key names such as `APP_STORE_CONNECT`, `APP_RELEASE_`, `KEYSTORE_PASSWORD`, `MATCH_`, PEM private-key headers, GitHub and AWS token patterns). Explain each hit; any real credential stops the job and goes to the user, not to the requester.
+- A WebDriverAgent request instead: `xcodebuild build-for-testing` the `WebDriverAgentRunner` scheme of the appium-webdriveragent version bundled with the app's `e2e/` xcuitest driver, for `generic/platform=iOS` with `CODE_SIGNING_ALLOWED=NO`, then sign the runner `.app` and everything inside it with a development profile that lists `<UDID>`, and package it as `WebDriverAgentRunner-<version>.ipa` in `wda-<version>/`, otherwise as below.
 - Put `PocketPal-<sha8>-<config>.ipa`, a `README.txt` (source sha, config, signing profile, scan verdict) and `SHA256SUMS` in `<sha8>-<config>/`, copy that folder into the requested folder on the requested host, and check the sums there.
 - Reply to the requester with the copied path, then clean up as in "Worker brief" (last bullet) and send `ios-lab:router` "done <key>".
 
