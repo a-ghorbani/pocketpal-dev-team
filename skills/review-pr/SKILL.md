@@ -134,6 +134,7 @@ Read all reviewer artifacts and `verification.md`, then write `final.md` in the 
 - Normalize each finding's severity and confidence against the standard.
 - Refute each BLOCKER/CONCERN (standard's Adversarial verification) as a reviewer independent of the one that raised it; record `refutation: stands` or drop/downgrade with `refutation: withdrawn — <reason>`.
 - Apply the mechanical verification gate: no `APPROVE` / `review_complete: yes` over `NOT_RUN` checks.
+- A BLOCKER from a written rule (code-review.md) is withdrawn only by an operator ruling on that point, never by a product-call default or an agent decision. No `APPROVE` over an open operator question: `ESCALATE`.
 - Include short synthesis notes only when they matter, such as unavailable reviewers, merged duplicates, missing reviewer artifacts, or verification gaps.
 
 ## Final Response

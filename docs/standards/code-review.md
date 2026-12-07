@@ -67,7 +67,7 @@ Every finding carries `confidence`: `high` (proven by cited code, contract, or r
 
 Before a `BLOCKER`/`CONCERN` enters the final review, someone other than the reviewer that raised it (the lead synthesizer, or a skeptic subreview for the highest stakes) tries to **refute** it:
 
-1. **Is it real?** Argue from code and contracts that it is not: wrong, handled elsewhere, unreachable on `main`, masked by an invariant, or already decided in `decisions.md` / WHAT §8.
+1. **Is it real?** Argue from code and contracts that it is not: wrong, handled elsewhere, unreachable on `main`, masked by an invariant, or already decided in `decisions.md` / WHAT §8. "Already decided" means an operator ruling. A product-call default ("operator may override") or an agent's decision never refutes a finding that breaks a rule this standard marks BLOCKER (such as a non-English locale edit): it stays a BLOCKER until the operator rules on that exact point.
 2. **Is the fix worth it?** Hardening and improvements only: weigh the fix's cost (new states, guards, tests, surfaces touched) against the risk removed; bigger than its risk makes it a SUGGESTION.
 
 Record `refutation: stands` (it ships) or `refutation: withdrawn — <reason>` (drop or downgrade). The delivery orchestrator copies these into `decisions.md`; reviewers don't write story files. A finding that fails a genuine refutation never ships as `BLOCKER`/`CONCERN` (audit trail, not silent dropping).
@@ -86,6 +86,8 @@ Record `refutation: stands` (it ships) or `refutation: withdrawn — <reason>` (
 - `APPROVE`: no unresolved blockers or concerns, verification complete or N/A, residual risk acceptable. An `APPROVE` with only suggestions ends the review.
 - `REQUEST_CHANGES`: any blocker, serious open concern, missing mandatory verification, or unproven acceptance criteria.
 - `ESCALATE`: needs human product/architecture judgment, or the diff is too ambiguous to review.
+
+**Open operator question (mechanical).** `APPROVE` is invalid while the change depends on an operator question still open ("confirm before merge"): use `ESCALATE` and name the question.
 
 **Verification gate (mechanical).** `APPROVE` is invalid over any required `NOT_RUN` verification: downgrade to `REQUEST_CHANGES` or `ESCALATE`. `review_complete: yes` requires lint, typecheck, and tests at `PASS`/`N/A`, plus native builds at `PASS` when `NATIVE_CHANGES=YES`.
 
