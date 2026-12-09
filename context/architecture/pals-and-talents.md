@@ -33,7 +33,7 @@ What a Pal carries for tool use (`pact`, `greeting`), what a Talent is (engine p
 
 `registerDefaultTalents()` fills `talentRegistry` at `PalStore` init and lazily from `deriveToolSchemas` / `collectSystemPromptFragments`. `TalentSurface` calls `registerDefaultTalentUIs()` at module load.
 
-`ChatSessionStore.resolveCompletionSettings` layers defaults, then global settings, then Pal `completionSettings`. It then sets `tools = deriveToolSchemas(pact.talents names)` when that list is non-empty. When the session uses `settingsSource === 'custom'`, the session's params replace the result but the PACT `tools` are re-applied.
+`ChatSessionStore.resolveCompletionSettings` layers defaults, then global settings, then Pal `completionSettings`. A Pal with any stored settings reads back merged over `defaultCompletionParams` (`LocalPal.completionSettingsObject`), so its layer replaces every global value, not only the keys it set. With no session (a new chat), a staged Think toggle (`newChatThinkingOverride`) then overrides the Pal's `enable_thinking` and `reasoning.enabled`. It then sets `tools = deriveToolSchemas(pact.talents names)` when that list is non-empty. When the session uses `settingsSource === 'custom'`, the session's params replace the result but the PACT `tools` are re-applied.
 
 `useChatSession.prepareCompletion` then:
 - collects talent `systemPromptFragment`s for the session's tool names;
