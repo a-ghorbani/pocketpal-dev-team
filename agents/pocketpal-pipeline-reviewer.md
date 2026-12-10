@@ -67,7 +67,7 @@ Run `git log --oneline origin/main..HEAD` in the worktree. If it is empty, the b
 
 ## On approval: open the draft PR and post evidence
 
-Run from the worktree (so `gh` targets pocketpal-ai), with `WORKTREE` and `BRANCH` from the handoff block. Every GitHub write goes through `../../tools/ghb` (AGENTS.md, Bot identity). In a PR-fix round the PR exists: push to its head branch (`git push origin HEAD:<headRefName>`, from `../../tools/ghb pr view <n> --json headRefName,isCrossRepository`; a cross-repository PR you can't push to is `BLOCKED`), keep `PR`, and skip `pr create`.
+Run from the worktree (so `gh` targets pocketpal-ai), with `WORKTREE` and `BRANCH` from the handoff block. Every GitHub write goes through `../../tools/ghb` (AGENTS.md, Bot identity). In a PR-fix round the PR exists: push to its head branch, from `../../tools/ghb pr view <n> --json headRefName,isCrossRepository,headRepositoryOwner,maintainerCanModify`: same-repo `git push origin HEAD:<headRefName>`; cross-repository with maintainer edits on, the contributor's fork (`git push git@github.com:<headRepositoryOwner.login>/pocketpal-ai.git HEAD:refs/heads/<headRefName>`, never `origin`, which would create a stray upstream branch); with maintainer edits off, `BLOCKED`. Keep `PR`, and skip `pr create`.
 
 ```bash
 cd <WORKTREE>
