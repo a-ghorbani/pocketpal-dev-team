@@ -45,8 +45,18 @@ for c in 'cat .env' 'cat .env.local' 'cat e2e/.env' 'cat .env.e2e' \
     'cat android/app/release.keystore' 'cat key.pem'; do
     expect $BLOCK Bash command "$c"
 done
-for g in '.env*' '*.keystore' '.env.local'; do
+for g in '.env*' '*.keystore' '.env.local' '*~'; do
     expect $BLOCK Grep glob "$g"
+done
+
+# Editor backups (trailing ~) of every secret name, the example included.
+for p in .env~ .env.local~ e2e/.env~~ .env.example~ ios/fastlane/.env.example~ \
+    x.keystore~ key.pem~ gh-app-token.json~; do
+    expect $BLOCK Read file_path "$p"
+done
+for c in 'cat .env~' 'cat .env.local~' 'cat .env.example~' 'cat key.pem~' \
+    'cat release.keystore~' 'cat gh-app-token.json~ | head'; do
+    expect $BLOCK Bash command "$c"
 done
 
 [[ $FAIL == 0 ]] && echo "guard-secrets-read: all cases pass"
