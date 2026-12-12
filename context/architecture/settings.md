@@ -20,7 +20,7 @@ The launcher root, Preferences / App Settings sub-screens and account routes exi
 | `src/store/CustomToolStore.ts`, `src/screens/CustomToolsScreen/` | (PR #921 only) Custom HTTP tools: the count the card shows, and the manager the card opens (`custom-tools.md`) |
 | `src/components/SearchProviderKeySheet/`, `src/components/HFTokenSheet/` | Key entry sheets for search providers and Hugging Face |
 | `src/store/UIStore.ts`, `ModelStore.ts`, `HFStore.ts`, `TTSStore.ts` | The stores every control writes to |
-| `src/screens/SettingsScreen/PurchasesCard.tsx` | Settings › Purchases: store-owned Pals with status and support code, Restore, link; drives the screen's `AuthSheet`. After Restore, one Plus outcome line under the button in the Plus screen's order and copy (unlocked > store unreachable or thrown > pending > none), cleared on the next tap and on leaving Settings (a Restore that settles off Settings shows and announces nothing), hidden once it no longer matches the Plus state, announced on iOS |
+| `src/screens/SettingsScreen/PurchasesCard.tsx` | Settings › Purchases: store-owned Pals with status and support code, Restore, Get help (`GetHelpLink`, a prefilled email with the listed rows' support codes, `in-app-purchase.md`) (pending TASK-20261211-0620), link; drives the screen's `AuthSheet`. After Restore, one Plus outcome line under the button in the Plus screen's order and copy (unlocked > store unreachable or thrown > pending > none), cleared on the next tap and on leaving Settings (a Restore that settles off Settings shows and announces nothing), hidden once it no longer matches the Plus state, announced on iOS |
 | `src/screens/SettingsScreen/AccountCard.tsx` | Settings › Account, right after Purchases, signed in only: Delete account (`palshub-auth.md`) |
 | `src/screens/SettingsScreen/LocalApiServerCard.tsx` | Settings › Local API server, right after Account: toggle (Plus-gated: badge and teaser while locked), port, LAN, Allow web apps (warning line when on with no key), API key, URL (`local-api-server.md`) |
 | `App.tsx` | Mounts `SettingsScreen` as the `ROUTES.SETTINGS` drawer screen |
@@ -55,6 +55,7 @@ On mount the screen calls `checkGpuSupport()` and `getDeviceOptions()`. `inferBa
   - *(PR #921 only)* `custom-tools-card`, `custom-tools-open-button` (additive)
   - `purchases-card`, `settings-restore-purchases`, `settings-link-purchases` (additive; the link row hides when signed in and everything is linked; store builds only)
   - `settings-restore-plus-outcome` (additive; only after a Restore in Settings › Purchases)
+  - `settings-get-help` (additive; whenever the Purchases card shows) (pending TASK-20261211-0620)
   - `account-card`, `settings-delete-account` (additive; hidden while signed out)
   - `local-api-server-card`, `-switch`, `-port-input`, `-lan-switch`, `-web-apps-switch`, `-web-apps-warning` (on with no key only), `-key-button`, `-url` (running only), `-error` (failed only), `-key-input` / `-key-save` (in the key `Sheet`), `-lock` (Plus locked only), `-teaser`, `-teaser-get-plus`, `-teaser-not-now` (in the teaser `Sheet`) (additive)
 
