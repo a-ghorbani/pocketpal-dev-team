@@ -1,6 +1,6 @@
 # Memory Flow
 
-> **Status:** design, not on `main`; pending operator approval. Describes the target. Today, each caller listed in the code map runs its own rule against a stored `availableMemoryCeiling`. Android and iOS probe evidence is in (S23, Pixel 9, OnePlus 6, iPhone 13 Pro). Not yet measured: the iOS tripwire.
+> **Status:** design, not on `main`; pending operator approval. Describes the target. Phase B (pending TASK-20261212-2054) lands `src/services/memory/` with today's numbers: the model surfaces (load warning, badges, memory figure, increase-context sheet and chat button, Pal offer) decide through it; dictation, voice entry and voice automation still run their own rule against `availableMemoryCeiling` / total RAM until the speech slice. Android and iOS probe evidence is in (S23, Pixel 9, OnePlus 6, iPhone 13 Pro). Not yet measured: the iOS tripwire.
 
 ## Purpose
 
@@ -16,20 +16,23 @@ Out of scope: loading itself (`model-loading.md`), the Whisper and TTS engines (
 
 | Path | Role |
 | --- | --- |
-| `src/services/memory/check.ts` (pending POC-274) | `check(set) → {status, needBytes, capacityBytes, totalBytes, rows, killedBefore}`, the only fit decision, with no side effects. `confirm(set)` runs the probe for a `check` status and returns `fits` or `tight` with `reachedBytes` |
-| `src/services/memory/need.ts` (pending POC-274) | `need(set)`: one row per component, each with its `basis` (`engine` / `gguf` / `size`) |
+| `src/services/memory/check.ts` | (pending TASK-20261212-2054): `check(set, op, total)` (sync, never throws; an estimator throw or an unread total where the operation needs one is `{kind: 'unavailable'}`) and `checkNow(set, op)` (reads total RAM, never rejects). Target (pending POC-274): `check(set) → {status, needBytes, capacityBytes, totalBytes, rows, killedBefore}` with no operation; `confirm(set)` runs the probe for a `check` status and returns `fits` or `tight` with `reachedBytes` |
+| `src/services/memory/budget.ts`, `policy.ts` (pending TASK-20261212-2054) | the phase C seam, and the only place a fit line, share, fallback or zone lives. `budgetFor(op, total)` is today's per-operation table (`load`, `badge`, `context`), read at call time; `classify` is the one zone rule. `readTotalMemory()` never rejects |
+| `src/services/memory/need.ts` | (pending TASK-20261212-2054): `need(set)` → chat row (one `getModelMemoryRequirement` call for model + projector + draft, or the resident context's `loadedModelBytes`), tts row (`TTS_ENGINE_RUNTIME_BYTES`, none for `system`). Target (pending POC-274): a row per component with its `basis` (`engine` / `gguf` / `size`) |
 | `src/services/memory/ggufNeed.ts` (pending POC-274; replaces `utils/memoryEstimator.ts`) | per-architecture formula from GGUF metadata: weights, per-layer KV, recurrent state, compute, checkpoints, draft, MTP, projector |
 | `src/utils/memoryEstimator.ts` | the `gguf` basis until `ggufNeed.ts` takes it over: `parseGGUFMetadata`, `tiedEmbeddingBytes` and the per-architecture text-side formula. The projector stays at file size × 1.1. Fixtures: `jest/fixtures/gguf-memory/` (captured metadata, llama.cpp buffer sizes, full-fill written compute, embedding tensor descriptors) |
 | `src/services/memory/capacity.ts` (pending POC-274; replaces the stored ceiling) | `capacity()`: the lowest recent pressure-stopped probe, else the platform prior, capped by kills |
-| `src/services/memory/residentSet.ts` (pending POC-274) | `residentNow()`: the loaded context (model, projector, draft, effective init params), the active TTS engine, the pinned Whisper tier; `withAdded(set, component)` |
+| `src/services/memory/residentSet.ts` | (pending TASK-20261212-2054): `residentNow()` = chat slot (`loadedModelBytes`, 0 when none) + the active TTS engine; `withAdded(set, slots)` replaces slots; `proposeChat(model, {projector, nCtx, draft})` builds a chat about to load; `pairedDraft(model)`. Target (pending POC-274): also the pinned Whisper tier |
 | `src/store/MemoryStore.ts` (pending POC-274) | probe log, outcome log (kills), marker, `ready` (hydrated and last session classified). Single writer of all of them |
 | `src/specs/NativeHardwareInfo.ts`, `HardwareInfoModule.{kt,mm}`, `hardware_info.cpp` | additions (pending POC-274): `probeMemory(targetBytes)`, a durable marker store (`SharedPreferences.commit`, `NSUserDefaults`), Android exit reasons, iOS terminate flag |
 | `patches/llama.rn+*.patch` (pending POC-274) | load tripwire in llama.rn's JSI progress callback; `initLlama` params `tripwire_*` |
-| `ttsRuntime` (`src/services/tts/`) | `acquire` / `release` call `MemoryStore.setResident(residentNow())` with no check and no prompt, so the marker includes a voice engine loaded for auto-speak |
+| `ttsRuntime` (`src/services/tts/`) | `activeEngineId` is observable (pending TASK-20261212-2054), so observers reading `getActiveEngineId()` re-check when an engine loads or is released. Target: `acquire` / `release` call `MemoryStore.setResident(residentNow())` with no check and no prompt, so the marker includes a voice engine loaded for auto-speak |
 | `src/utils/ggufHeader.ts` | bounded HTTP range reader, reused for an undownloaded model's metadata. `readLocalGGUFEmbeddingTensors` reads a downloaded file's `token_embd.weight` descriptor and whether `output.weight` exists from the tensor-info section only, backwards from `data_offset`: 2 `RNFS.read` calls, the 24-byte prefix and ≤ n × 119 + `alignment` bytes |
 | Callers | `ModelStore.checkMemoryAndConfirm` and `initContext`, `useMemoryCheck` (model card, HF file card), `MemoryRequirement`, `IncreaseContextSheet` and `ChatView`'s context CTA, `PalModelStep/modelOffer`, `ASRStore.captureMemoryFit`, `useVoiceMode.checkMemoryAndEnter` / `VoiceMemorySheet`, `__automation__/voiceAutomation`. TTS activation is not a caller: a resident engine is counted in every set |
 
 ## How it works
+
+**Today's module** (pending TASK-20261212-2054). A caller builds a set, `withAdded(residentNow(), {chat: proposeChat(...)})`, names the operation whose rule it keeps (`load` also serves the Pal offer, `badge`, `context` for the sheet and chat button) and maps the `MemoryCheck` to its own reaction. The proposal replaces the resident chat slot, so a loaded context is never counted beside its replacement; a resident TTS engine and the paired draft are counted on every model surface. `MemoryRequirement` shows `need({chat: proposal})` alone: the model with its draft, without TTS. Phase C swaps `budget.ts` and `policy.ts` and keeps sets, need and callers.
 
 **Resident set** (pending POC-274). A caller asks about `withAdded(residentNow(), component)`: everything already in memory (the loaded context, a TTS engine kept for auto-speak, a pinned Whisper tier) plus what it is about to add.
 
@@ -84,7 +87,15 @@ The abort frees the memory at once, and the app shows the same choices as `tight
 
 ## Contracts and invariants
 
-All pending POC-274: none of these is enforced on `main` yet.
+Enforced by the phase B module (pending TASK-20261212-2054):
+
+- **A failed check never cancels a load.** `checkMemoryAndConfirm` treats `unavailable` and a rejection as no memory issue, logs it, and still shows the multimodal warning. Elsewhere `unavailable` is: no badge, a won't-fit stop with no figure, a hidden chat button, a skipped Pal offer candidate.
+- **Pass-through.** The only read of `memoryEstimateSettings` outside `ModelStore` is `proposeChat`, which passes the whole object (only `n_ctx` overridden) and the store's model, projector and draft records with their `ggufMetadata` (`passThrough.test.tsx`). An estimator field reaches every surface without a module change.
+- **Today's numbers.** With no draft, offer projector or resident engine, every model surface's status and figures equal the per-surface rules frozen in `__tests__/parity.test.ts`.
+- **Observers read their inputs in render.** The badge, sheet and chat button read `ttsRuntime.getActiveEngineId()`, `pairedDraft(model)?.id`, `largestSuccessfulLoad` and `availableMemoryCeiling` in the render body and use them as deps; read only inside a memo or effect they drop the subscription.
+- **Calibration is read at check time**, never cached, so the auto-reload check sees the ceiling its release raised (`model-loading.md`, Contracts).
+
+Target, all pending POC-274: none of these is enforced on `main` yet.
 
 - **One decision.** No caller compares bytes or reads RAM to decide fit; every status comes from `check()` / `confirm()`. The exceptions are display-only reads (usage stats, benchmark device card, error report) and the named exceptions under Traps.
 - **Whole set.** A check counts everything resident, plus what is being added. The probe runs with that resident set already in memory, so its target is only what is being added. A pairing that fits voice mode fits dictation, because dictation's set is a subset.
@@ -122,6 +133,11 @@ All pending POC-274: none of these is enforced on `main` yet.
 
 ## Traps and decisions
 
+- **Operation, not set, picks the rule in phase B** (pending TASK-20261212-2054). Six surfaces had six fit rules (cold fallback only at load, 0 line on a cold badge, total 0 while the sheet's read is pending). One zone rule over a per-operation table reproduces all of them; picking the rule from the set's contents moved cold badges. C drops the operation.
+- **A resident engine can be counted twice** (pending TASK-20261212-2054). The fit line is a stored free-memory sample; one taken after a release while an engine was loaded already excludes it. Rare and conservative; the probe replaces the sample.
+- **The load check reads total RAM even when calibrated** (pending TASK-20261212-2054), which `main` skipped; it only widens the `tight` band and costs one native call.
+- **Jest stubs `checkNow`** (`jest/setup.ts`, resolves `fits`) for every suite; the other exports resolve lazily through getters, because the real module imports the store, which imports this module. A suite that tests a decision sets `checkNow` to `jest.requireActual(...).checkNow`.
+
 - **Free memory read before a load does not predict an Android kill.** lmkd clears background apps for the foreground app, so the line is set by the phone, not by what else is open. On the S23, 3.9 GB of cached apps did not move it (2k survived with and without). This is why the stored `availMem` ceiling and a live `availMem` read both fail, and why the probe writes memory instead of asking.
 - **The line is a different share of RAM on each phone.** S23 (7.4 GB) dies at ~0.47; Pixel 9 (11.85 GB) at ~0.53. No fixed share fits both, which is why capacity is measured.
 - **Simple in-app signals do not carry across phones.**
@@ -155,6 +171,7 @@ All pending POC-274: none of these is enforced on `main` yet.
 ## Verification
 
 - **Unit, today's estimate**: `src/store/__tests__/ModelStore.memoryEstimate.test.ts` enters through `fetchAndPersistGGUFMetadata`. It checks every captured GGUF on Android against full-fill written compute plus the tied copy, at 2k and 16k, and on iOS against the reserved buffers at every captured context. It also covers the tensor scan and the stored-metadata refresh. `src/utils/__tests__/memoryEstimator.test.ts` covers hostile metadata and descriptors, the tied copy, the paired draft and purity. `src/utils/__tests__/ggufHeader.test.ts` tail-reads two captured headers, also rewritten to alignments up to 1024, and a crafted deep-walk tail, and rejects bad tails (layout limits, short read, ambiguous or decoy ends). The Android references are constructed (host buffers plus the tensor's bytes); the device check is the memory-profile run on the CI APK.
+- **Unit, phase B** (pending TASK-20261212-2054), in `src/services/memory/__tests__/`: `memory.test.ts` (sets, need, each operation's rule), `parity.test.ts` (frozen per-surface rules over os × calibration × total × needs at every fit line and total and one byte above), `seam.test.tsx` (stubbing `budget.ts` or `policy.ts` alone flips badge, offer, sheet and chat button), `passThrough.test.tsx`; the load path in `src/store/__tests__/ModelStore.memoryCheck.test.ts`.
 - **Unit (pending POC-274)**, in `src/services/memory/__tests__/`:
   - `ggufNeed` over verbatim GGUF headers: dense, Gemma 3, Gemma 4 E-series, LFM2, LFM2-MoE, Qwen3.5, Qwen3-VL with its projector, and a draft pair;
   - `check` zones, missing inputs and `killedBefore`;
