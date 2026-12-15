@@ -32,7 +32,7 @@ This doc describes `main`. The bottom-tab shell and Home screen exist only on th
 | `src/components/ChatHeader/` | Chat's own header (Chat sets `headerShown: false`); renders `HeaderLeft` + `HeaderRight` |
 | `src/components/HeaderRight/`, `ModelsHeaderRight/`, `PalHeaderRight/` | Per-screen header-right menus |
 | `src/components/DatabaseMigration/AppWithMigration.tsx` | Wraps `App`, runs the settings migration, overlays `DatabaseMigration` |
-| `src/components/DownloadOverlay/`, `HubRunSheetHost/`, `TTSSetupSheet/` | Global hosts above the switch |
+| `src/components/DownloadOverlay/`, `HubRunSheetHost/`, `TTSSetupSheet/`, `MemorySheetHost/` (pending TASK-20261215-0941) | Global hosts above the switch; `MemorySheetHost` shows the tight-memory sheet (`memory.md`) |
 | `src/components/PlusHost/` | `PlusHost`, the in-window Plus overlay after `BottomSheetModalProvider`, and `PlusA11yScope` around that provider (`in-app-purchase.md`, Plus) |
 | `src/components/SidebarContent/PlusDrawerItem/` | The sidebar Plus entry |
 | `src/__automation__/AutomationBridge.tsx` | E2E-only root child (hosts `OnboardingBypass`) |
@@ -51,7 +51,7 @@ This doc describes `main`. The bottom-tab shell and Home screen exist only on th
    - `L10nContext`
    - `NavigationContainer`, containing `DeepLinkHandler` and a `BottomSheetModalProvider`
 
-   Inside `BottomSheetModalProvider` are `SwitchPoint`, `TTSSetupSheet`, `DownloadOverlay` and `HubRunSheetHost`. With Plus, `PlusA11yScope` wraps the provider and `PlusHost` follows it as the container's last child.
+   Inside `BottomSheetModalProvider` are `SwitchPoint`, `TTSSetupSheet`, `DownloadOverlay`, `HubRunSheetHost` and `MemorySheetHost` (pending TASK-20261215-0941). With Plus, `PlusA11yScope` wraps the provider and `PlusHost` follows it as the container's last child.
 3. `SwitchPoint` re-checks hydration, then renders `OnboardingStack` (see `onboarding.md`) or the Drawer.
 4. The Drawer's screens are Chat, Pals, Models, Benchmark, Settings, App Info, Dev Tools (only when `__DEV__`), and `BenchmarkRunner` and `PlusTestFeature` (only when `__E2E__`). The first screen, Chat, is the initial route. Every non-Chat header uses `HeaderLeft` from `screenOptions`.
 5. `SidebarContent` covers navigation and the session list:
