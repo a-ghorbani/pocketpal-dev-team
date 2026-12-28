@@ -36,7 +36,7 @@ A raw URL reaches JS by one of two paths:
 
 Both paths call `handleHubRunLink(url)`. That function runs `parseHubRunURL`, which returns `null` for a missing or malformed `repo_id` and triggers an Alert. A valid result goes to `deepLinkStore.setPendingHubRun(request)`.
 
-`HubRunSheetHost` observes `pendingHubRun` and opens a `Sheet`. It then calls `resolveHFRepo(repoId, token)`, followed by `enrichSiblingsWithStorage` (removed, pending TASK-20261228-1155), and renders `<DetailsView hfModel={resolved}/>`. When the user taps a file, `ModelFileCard.handleDownload` calls `modelStore.downloadHFModel(hfModel, file, {enableVision: true})`. Dismissing or cancelling the sheet calls `clearPendingHubRun()`.
+`HubRunSheetHost` observes `pendingHubRun` and opens a `Sheet`. It then calls `resolveHFRepo(repoId, token)`, followed by `enrichSiblingsWithStorage` (removed, pending #1193), and renders `<DetailsView hfModel={resolved}/>`. When the user taps a file, `ModelFileCard.handleDownload` calls `modelStore.downloadHFModel(hfModel, file, {enableVision: true})`. Dismissing or cancelling the sheet calls `clearPendingHubRun()`.
 
 Host states:
 
@@ -56,7 +56,7 @@ There is no host-level download state. Each `ModelFileCard` owns its own progres
 - **Only `repo_id` is load-bearing.** `filename` is optional and never gates acceptance, and the UI ignores it. `source` is passed through unvalidated.
 - **No silent download.** The route never downloads anything by itself. A download starts only from a tap on a `ModelFileCard`, through the existing `downloadHFModel`.
 - **Siblings must carry download URLs.** They must come from `createSiblingsFromFileDetails`, which fills in each `/resolve/` `url`. A hand-built sibling has an empty `downloadUrl`, and `checkSpaceAndDownload` then returns silently (`ModelStore.ts:1596`).
-- **The host must enrich siblings.** It must call `enrichSiblingsWithStorage`, or each `ModelFileCard`'s `canFitInStorage` download gate stays unset (`ModelFileCard.tsx:69`). Both are removed (pending TASK-20261228-1155): the card checks storage itself through `useStorageCheck`, and the host only has to pass siblings with sizes; without a `size`, Download stays disabled.
+- **The host must enrich siblings.** It must call `enrichSiblingsWithStorage`, or each `ModelFileCard`'s `canFitInStorage` download gate stays unset (`ModelFileCard.tsx:69`). Both are removed (pending #1193): the card checks storage itself through `useStorageCheck`, and the host only has to pass siblings with sizes; without a `size`, Download stays disabled.
 - **Single writer for `pendingHubRun`.** It is set only by `handleHubRunLink` and cleared only by the host. A later link overwrites the parked one. Re-delivering an equal request is idempotent only because the host's resolve effect is keyed on `repoId`, not on the request object; keying it on `pendingHubRun` would re-resolve on every duplicate delivery. A sequence counter in the host drops stale resolves.
 - **Android filters are host-scoped.** Every prod Android VIEW filter declares both a scheme and a host. There is no bare-scheme handler.
 - **User-Agent wire format.** The header is `User-Agent: PocketPal/<version> (ai.pocketpal)`. `<version>` comes from `DeviceInfo.getVersion()` in JS and `BuildConfig.VERSION_NAME` in Android native code. `ai.pocketpal` is a fixed HF attribution key, not the Android applicationId (`com.pocketpalai`). The header is set at:
